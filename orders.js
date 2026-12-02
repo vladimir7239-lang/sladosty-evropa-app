@@ -1,0 +1,2682 @@
+(function () {
+  "use strict";
+
+  var STORAGE_ORDERS_KEY = "ipad_kassa_orders_v1";
+  var STORAGE_CATALOG_KEY = "ipad_kassa_gift_catalog_v1";
+  var STORAGE_CLOUD_KEY = "ipad_kassa_cloud_v1";
+  var STORAGE_SETTINGS_KEY = "ipad_kassa_settings_v2";
+
+  var DEFAULT_GSHEETS_URL =
+    "https://script.google.com/macros/s/AKfycbyNrvnSbqLyyq_i68fckBCd7zeJtfiAcSGoL5zcAh9AKUS9XKIFiM212iSfeuMpe0ya/exec";
+
+  var DEFAULT_CLOUD = {
+    url: "https://gedsyywzqbfuhsppxwkt.supabase.co",
+    key: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdlZHN5eXd6cWJmdWhzcHB4d2t0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU1NDg3OTgsImV4cCI6MjExMTEyNDc5OH0.ormZpTy2xAJh6eXxRGIDTGGBEcx1dKiI5Q41Rn7ZLNA"
+  };
+
+  var STATUS_LIST = ["Принят", "Собран", "Выдан", "Отменён"];
+
+  var DEFAULT_STATUS_COLORS = {
+    "Принят": "#eef8ff",
+    "Собран": "#fef7e0",
+    "Выдан": "#dcfce7",
+    "Отменён": "#fee2e2"
+  };
+
+  var COLOR_PRESETS = [
+    { hex: "#ffffff", title: "Белый (без заливки)" },
+    { hex: "#eef8ff", title: "Голубой" },
+    { hex: "#fef7e0", title: "Жёлтый" },
+    { hex: "#dcfce7", title: "Зелёный" },
+    { hex: "#f3e8ff", title: "Сиреневый" },
+    { hex: "#fee2e2", title: "Розовый" }
+  ];
+
+  var GIFT_THEMES = [
+    { bg: "#dbeafe", text: "#1e3a8a", title: "Синий" },
+    { bg: "#fce7f3", text: "#9d174d", title: "Ягодный" },
+    { bg: "#dcfce7", text: "#14532d", title: "Изумрудный" },
+    { bg: "#fef3c7", text: "#92400e", title: "Янтарный" },
+    { bg: "#f3e8ff", text: "#581c87", title: "Сиреневый" },
+    { bg: "#ccfbf1", text: "#115e59", title: "Бирюзовый" },
+    { bg: "#2563eb", text: "#ffffff", title: "Ярко-синий (белый шрифт)" },
+    { bg: "#be123c", text: "#ffffff", title: "Бордовый (белый шрифт)" },
+    { bg: "#15803d", text: "#ffffff", title: "Тёмно-зелёный (белый шрифт)" },
+    { bg: "transparent", text: "#2d1e17", title: "Без заливки" }
+  ];
+
+  var GIFT_FONTS = [
+    { id: "default", label: "Стандартный" },
+    { id: "rounded", label: "Мягкий округлый" },
+    { id: "serif", label: "С засечками" },
+    { id: "mono", label: "Чёткий печатный" },
+    { id: "caps", label: "ЗАГЛАВНЫЕ (КАПС)" },
+    { id: "italic", label: "Курсив" }
+  ];
+
+  var EXECUTOR_TEXT_COLORS = [
+    { hex: "#1d4ed8", title: "Синий" },
+    { hex: "#7e22ce", title: "Фиолетовый" },
+    { hex: "#15803d", title: "Зелёный" },
+    { hex: "#be123c", title: "Бордовый" },
+    { hex: "#b45309", title: "Янтарный" },
+    { hex: "#0f766e", title: "Бирюзовый" },
+    { hex: "#dc2626", title: "Красный" },
+    { hex: "#2d1e17", title: "Тёмный (стандарт)" }
+  ];
+
+  var DEFAULT_CATALOG = {
+    gifts: [
+      { name: "Сладкий бокс «Зима»", price: 4500 },
+      { name: "Новогодний тубус", price: 3200 },
+      { name: "Премиум корзина", price: 12000 },
+      { name: "Мини-набор", price: 1800 }
+    ],
+    types: ["Основной", "Корпоративный", "Школа / Детский сад", "Индивидуальный"],
+    warehouses: ["Магазин (витрина)", "Основной склад", "Цех / Сборка"],
+    stock: {},
+    statusColors: {
+      "Принят": "#eef8ff",
+      "Собран": "#fef7e0",
+      "Выдан": "#dcfce7",
+      "Отменён": "#fee2e2"
+    }
+  };
+
+  var MONTH_NAMES_RU = [
+    "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+    "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"
+  ];
+
+  var catalog = loadCatalog();
+  var orders = loadOrders();
+  var editingOrderId = null;
+  var editingCatalogIndex = null;
+
+  // Сортировка таблицы заказов: по умолчанию по № по возрастанию (новые заказы внизу)
+  var sortKey = "num";
+  var sortDir = "asc";
+
+  var now = new Date();
+  var giftsCalYear = now.getFullYear();
+  var giftsCalMonth = now.getMonth();
+  var selectedGiftsDay = toIsoDate(now);
+
+  var activeCatalogTab = "gifts";
+
+  // DOM-элементы вкладки Заказы
+  var orderForm = document.getElementById("orderForm");
+  if (!orderForm) return;
+
+  var openCatalogBtn = document.getElementById("openCatalogBtn");
+  var openExecutorsCatalogBtn = document.getElementById("openExecutorsCatalogBtn");
+  var openGiftsCatalogBtn = document.getElementById("openGiftsCatalogBtn");
+  var openWarehousesCatalogBtn = document.getElementById("openWarehousesCatalogBtn");
+  var openColorsCatalogBtn = document.getElementById("openColorsCatalogBtn");
+  var toolbarStatusColorsBtn = document.getElementById("toolbarStatusColorsBtn");
+  var syncOrdersSheetBtn = document.getElementById("syncOrdersSheetBtn");
+  var saveGoogleSheetsBtn = document.getElementById("saveGoogleSheetsBtn");
+  var googleSheetsUrlInput = document.getElementById("googleSheetsUrlInput");
+  var googleSheetsStatusText = document.getElementById("googleSheetsStatusText");
+
+  var orderPhoneInput = document.getElementById("orderPhoneInput");
+  var orderPhoneNumpadBtn = document.getElementById("orderPhoneNumpadBtn");
+  var orderDuplicatePhoneAlert = document.getElementById("orderDuplicatePhoneAlert");
+  var orderTypeSelect = document.getElementById("orderTypeSelect");
+  var addOrderItemBtn = document.getElementById("addOrderItemBtn");
+  var orderItemsContainer = document.getElementById("orderItemsContainer");
+  var orderDateInput = document.getElementById("orderDateInput");
+  var orderWarehouseSelect = document.getElementById("orderWarehouseSelect");
+  var orderCommentInput = document.getElementById("orderCommentInput");
+  var orderStatusSelect = document.getElementById("orderStatusSelect");
+  var orderTotalValue = document.getElementById("orderTotalValue");
+  var orderCancelEditBtn = document.getElementById("orderCancelEditBtn");
+  var orderResetBtn = document.getElementById("orderResetBtn");
+  var orderSubmitBtn = document.getElementById("orderSubmitBtn");
+
+  var orderSearchInput = document.getElementById("orderSearchInput");
+  var orderFilterDateBtn = document.getElementById("orderFilterDateBtn");
+  var orderFilterDateLabel = document.getElementById("orderFilterDateLabel");
+  var orderFilterDateClearBtn = document.getElementById("orderFilterDateClearBtn");
+  var orderFilterDateIso = "";
+  var orderFilterExecutorSelect = document.getElementById("orderFilterExecutorSelect");
+  var orderFilterStatusSelect = document.getElementById("orderFilterStatusSelect");
+  var orderFilterWarehouseSelect = document.getElementById("orderFilterWarehouseSelect");
+  var ordersTotalsBar = document.getElementById("ordersTotalsBar");
+  var ordersTable = document.getElementById("ordersTable");
+  var ordersTableBody = document.getElementById("ordersTableBody");
+  var ordersTableFoot = document.getElementById("ordersTableFoot");
+
+  // DOM-элементы вкладки Подарки
+  var giftsKpiOrders = document.getElementById("giftsKpiOrders");
+  var giftsKpiQty = document.getElementById("giftsKpiQty");
+  var giftsKpiNotReady = document.getElementById("giftsKpiNotReady");
+  var giftsKpiPending = document.getElementById("giftsKpiPending");
+  var giftsKpiSum = document.getElementById("giftsKpiSum");
+  var giftsSummaryTableBody = document.getElementById("giftsSummaryTableBody");
+  var giftsByWarehouseList = document.getElementById("giftsByWarehouseList");
+  var giftsByStatusList = document.getElementById("giftsByStatusList");
+  var giftsCalPrevBtn = document.getElementById("giftsCalPrevBtn");
+  var giftsCalNextBtn = document.getElementById("giftsCalNextBtn");
+  var giftsCalMonthLabel = document.getElementById("giftsCalMonthLabel");
+  var giftsCalLegend = document.getElementById("giftsCalLegend");
+  var giftsCalGrid = document.getElementById("giftsCalGrid");
+  var giftsDayTitle = document.getElementById("giftsDayTitle");
+  var giftsDayOrdersList = document.getElementById("giftsDayOrdersList");
+
+  // Модалка справочников
+  var catalogModal = document.getElementById("catalogModal");
+  var catalogCloseBtn = document.getElementById("catalogCloseBtn");
+  var catalogTabBtns = document.querySelectorAll(".catalog-tab-btn");
+  var catalogAddRow = document.getElementById("catalogAddRow");
+  var catalogAddNameInput = document.getElementById("catalogAddNameInput");
+  var catalogAddPriceInput = document.getElementById("catalogAddPriceInput");
+  var catalogAddBtn = document.getElementById("catalogAddBtn");
+  var catalogItemsList = document.getElementById("catalogItemsList");
+
+  // Утилиты
+  function toIsoDate(dateObj) {
+    var y = dateObj.getFullYear();
+    var m = String(dateObj.getMonth() + 1);
+    var d = String(dateObj.getDate());
+    if (m.length < 2) m = "0" + m;
+    if (d.length < 2) d = "0" + d;
+    return y + "-" + m + "-" + d;
+  }
+
+  function formatDisplayDate(isoDate) {
+    if (!isoDate) return "";
+    var p = String(isoDate).split("-");
+    if (p.length !== 3) return isoDate;
+    return p[2] + "." + p[1] + "." + p[0];
+  }
+
+  function parseIntSafe(val) {
+    var digits = String(val === undefined || val === null ? "" : val).replace(/[^\d-]/g, "");
+    var n = parseInt(digits, 10);
+    return isNaN(n) ? 0 : n;
+  }
+
+  function formatPlainNumber(num) {
+    var n = Math.round(Number(num) || 0);
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  }
+
+  function formatMoney(num) {
+    return formatPlainNumber(num) + " ₸";
+  }
+
+  function normalizePhone(phone) {
+    return String(phone || "").replace(/[^\d]/g, "");
+  }
+
+  function normalizeStatus(st) {
+    if (st === "Готов к выдаче") return "Собран";
+    if (STATUS_LIST.indexOf(st) !== -1) return st;
+    return st || "Принят";
+  }
+
+  function getStatusColor(st) {
+    var norm = normalizeStatus(st);
+    var map = (catalog && catalog.statusColors) || DEFAULT_STATUS_COLORS;
+    return map[norm] || DEFAULT_STATUS_COLORS[norm] || "#ffffff";
+  }
+
+  function escapeHtml(str) {
+    return String(str === undefined || str === null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function getOrderItems(o) {
+    if (o && Array.isArray(o.items) && o.items.length > 0) {
+      return o.items.map(function (it) {
+        var q = parseIntSafe(it.qty) || 1;
+        var p = parseIntSafe(it.price);
+        return {
+          giftName: it.giftName || "",
+          qty: q,
+          price: p,
+          total: it.total !== undefined ? parseIntSafe(it.total) : q * p
+        };
+      });
+    }
+    var q0 = parseIntSafe(o && o.qty) || 1;
+    var p0 = parseIntSafe(o && o.price);
+    var t0 = o && o.total !== undefined ? parseIntSafe(o.total) : q0 * p0;
+    return [
+      {
+        giftName: (o && o.giftName) || "",
+        qty: q0,
+        price: p0,
+        total: t0
+      }
+    ];
+  }
+
+  function getOrderTotalQty(o) {
+    var items = getOrderItems(o);
+    var sum = 0;
+    for (var i = 0; i < items.length; i++) {
+      sum += parseIntSafe(items[i].qty) || 0;
+    }
+    return sum;
+  }
+
+  function getOrderGiftsSummaryText(o) {
+    var items = getOrderItems(o);
+    var names = [];
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].giftName) names.push(items[i].giftName);
+    }
+    return names.join(", ");
+  }
+
+  function loadCloudConfig() {
+    try {
+      var raw = localStorage.getItem(STORAGE_CLOUD_KEY);
+      if (!raw) return { url: DEFAULT_CLOUD.url, key: DEFAULT_CLOUD.key };
+      var parsed = JSON.parse(raw);
+      return {
+        url: (parsed && parsed.url) || DEFAULT_CLOUD.url,
+        key: (parsed && parsed.key) || DEFAULT_CLOUD.key
+      };
+    } catch (e) {
+      return { url: DEFAULT_CLOUD.url, key: DEFAULT_CLOUD.key };
+    }
+  }
+
+  function cloudFetch(path, method, body) {
+    var cfg = loadCloudConfig();
+    if (!cfg.url || !cfg.key) return Promise.reject(new Error("no-cloud-config"));
+    var getToken =
+      window.KASSA_AUTH && window.KASSA_AUTH.ensureValidToken
+        ? window.KASSA_AUTH.ensureValidToken()
+        : Promise.resolve(cfg.key);
+
+    return getToken.then(function (authToken) {
+      var url = cfg.url.replace(/\/+$/, "") + "/rest/v1/" + path;
+      var headers = {
+        apikey: cfg.key,
+        Authorization: "Bearer " + authToken,
+        "Content-Type": "application/json"
+      };
+      if (method === "POST") {
+        headers.Prefer = "resolution=merge-duplicates,return=representation";
+      }
+      return fetch(url, {
+        method: method || "GET",
+        headers: headers,
+        body: body ? JSON.stringify(body) : undefined
+      }).then(function (res) {
+        if (!res.ok) {
+          return res.text().then(function (txt) {
+            throw new Error("HTTP " + res.status + ": " + txt);
+          });
+        }
+        if (res.status === 204) return null;
+        return res.json();
+      });
+    });
+  }
+
+  function normalizeCatalogData(p) {
+    var base = p && typeof p === "object" ? p : {};
+    var colors = {};
+    for (var i = 0; i < STATUS_LIST.length; i++) {
+      var st = STATUS_LIST[i];
+      colors[st] =
+        (base.statusColors && base.statusColors[st]) ||
+        DEFAULT_STATUS_COLORS[st];
+    }
+    return {
+      gifts: Array.isArray(base.gifts) && base.gifts.length
+        ? base.gifts.map(function (g) {
+            var item = {
+              name: String(g.name || "").trim(),
+              price: parseIntSafe(g.price)
+            };
+            if (g.bgColor) item.bgColor = String(g.bgColor);
+            if (g.textColor) item.textColor = String(g.textColor);
+            if (g.fontStyle) item.fontStyle = String(g.fontStyle);
+            return item;
+          })
+        : JSON.parse(JSON.stringify(DEFAULT_CATALOG.gifts)),
+      types: Array.isArray(base.types) && base.types.length
+        ? base.types.slice()
+        : DEFAULT_CATALOG.types.slice(),
+      warehouses: Array.isArray(base.warehouses) && base.warehouses.length
+        ? base.warehouses.slice()
+        : DEFAULT_CATALOG.warehouses.slice(),
+      stock: base.stock && typeof base.stock === "object" ? base.stock : {},
+      executorColors: base.executorColors && typeof base.executorColors === "object" ? base.executorColors : {},
+      statusColors: colors
+    };
+  }
+
+  function getExecutorTextColor(execName) {
+    var target = String(execName || "").trim();
+    if (!target) return "#2d1e17";
+    if (catalog && catalog.executorColors && catalog.executorColors[target]) {
+      return String(catalog.executorColors[target]);
+    }
+    var list = (catalog && catalog.types) || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] === target || list[i].toLowerCase() === target.toLowerCase()) {
+        if (catalog.executorColors && catalog.executorColors[list[i]]) {
+          return String(catalog.executorColors[list[i]]);
+        }
+        return EXECUTOR_TEXT_COLORS[i % EXECUTOR_TEXT_COLORS.length].hex;
+      }
+    }
+    return "#1d4ed8";
+  }
+
+  function renderExecutorColoredHtml(execName, overrideColor) {
+    var clr = overrideColor || getExecutorTextColor(execName);
+    return (
+      '<strong class="executor-colored-text" style="color: ' +
+      escapeHtml(clr) + ';">' +
+      escapeHtml(execName) +
+      "</strong>"
+    );
+  }
+
+  function applyExecutorSelectColor() {
+    if (!orderTypeSelect) return;
+    orderTypeSelect.style.color = getExecutorTextColor(orderTypeSelect.value);
+    orderTypeSelect.style.fontWeight = "700";
+  }
+
+  function getGiftVisualStyle(giftName) {
+    var target = String(giftName || "").trim();
+    var gifts = (catalog && catalog.gifts) || [];
+    for (var i = 0; i < gifts.length; i++) {
+      if (gifts[i].name === target || gifts[i].name.toLowerCase() === target.toLowerCase()) {
+        var defTheme = GIFT_THEMES[i % 6];
+        return {
+          bgColor: gifts[i].bgColor || defTheme.bg,
+          textColor: gifts[i].textColor || defTheme.text,
+          fontStyle: gifts[i].fontStyle || "default"
+        };
+      }
+    }
+    var hash = 0;
+    for (var c = 0; c < target.length; c++) {
+      hash = (hash * 31 + target.charCodeAt(c)) % 6;
+    }
+    var fb = GIFT_THEMES[Math.abs(hash) % 6];
+    return { bgColor: fb.bg, textColor: fb.text, fontStyle: "default" };
+  }
+
+  function renderGiftBadgeHtml(giftName, overrideStyle) {
+    var st = overrideStyle || getGiftVisualStyle(giftName);
+    var fontCls = "gift-font-" + escapeHtml(st.fontStyle || "default");
+    if (st.bgColor === "transparent") {
+      return (
+        '<span class="gift-name-plain ' + fontCls + '" style="color: ' +
+        escapeHtml(st.textColor || "#2d1e17") + ';">' +
+        escapeHtml(giftName) +
+        "</span>"
+      );
+    }
+    return (
+      '<span class="gift-name-badge ' + fontCls + '" style="background-color: ' +
+      escapeHtml(st.bgColor) + "; color: " + escapeHtml(st.textColor) + ';">' +
+      escapeHtml(giftName) +
+      "</span>"
+    );
+  }
+
+  function applyGiftSelectAccent(selectEl) {
+    if (!selectEl) return;
+    var st = getGiftVisualStyle(selectEl.value);
+    selectEl.style.borderLeftWidth = "6px";
+    selectEl.style.borderLeftColor = st.bgColor === "transparent" ? "#cbd5e1" : st.bgColor;
+  }
+
+  function loadCatalog() {
+    try {
+      var raw = localStorage.getItem(STORAGE_CATALOG_KEY);
+      if (!raw) return normalizeCatalogData(DEFAULT_CATALOG);
+      return normalizeCatalogData(JSON.parse(raw));
+    } catch (e) {
+      return normalizeCatalogData(DEFAULT_CATALOG);
+    }
+  }
+
+  function saveCatalog() {
+    localStorage.setItem(STORAGE_CATALOG_KEY, JSON.stringify(catalog));
+  }
+
+  function syncCatalogToCloud() {
+    cloudFetch("gift_catalog", "POST", {
+      id: "main",
+      data: catalog,
+      updated_at: Date.now()
+    }).catch(function () {});
+  }
+
+  function loadOrders() {
+    try {
+      var raw = localStorage.getItem(STORAGE_ORDERS_KEY);
+      if (!raw) return [];
+      var p = JSON.parse(raw);
+      return Array.isArray(p) ? p : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveOrders() {
+    localStorage.setItem(STORAGE_ORDERS_KEY, JSON.stringify(orders));
+  }
+
+  function getGoogleSheetsUrl() {
+    if (googleSheetsUrlInput && String(googleSheetsUrlInput.value || "").trim()) {
+      return String(googleSheetsUrlInput.value || "").trim();
+    }
+    try {
+      var raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.googleSheetsUrl === "string" && parsed.googleSheetsUrl.trim()) {
+          return parsed.googleSheetsUrl.trim();
+        }
+      }
+    } catch (e) {}
+    return DEFAULT_GSHEETS_URL;
+  }
+
+  function syncOrdersToGoogleSheets() {
+    var url = getGoogleSheetsUrl();
+    if (!url) return Promise.resolve();
+
+    var chrono = orders.slice().sort(function (a, b) {
+      var ta = Number(a.createdAt) || 0;
+      var tb = Number(b.createdAt) || 0;
+      if (ta !== tb) return ta - tb;
+      return String(a.id).localeCompare(String(b.id));
+    });
+
+    var activeOrdersCount = 0;
+    var sumQty = 0;
+    var sumMoney = 0;
+    var byGift = {};
+
+    var sheetOrders = chrono.map(function (o, idx) {
+      var items = getOrderItems(o);
+      var totalQty = getOrderTotalQty(o);
+      var normSt = normalizeStatus(o.status || "Принят");
+      var giftsText =
+        items.length === 1
+          ? items[0].giftName || ""
+          : items
+              .map(function (it) { return (it.giftName || "") + " × " + it.qty + " шт."; })
+              .join("; ");
+      var priceText = items.length === 1 ? parseIntSafe(items[0].price) : "по позициям";
+
+      if (normSt !== "Отменён") {
+        activeOrdersCount += 1;
+        sumQty += totalQty;
+        sumMoney += parseIntSafe(o.total);
+        for (var k = 0; k < items.length; k++) {
+          var gn = items[k].giftName || "Подарок";
+          byGift[gn] = (byGift[gn] || 0) + (parseIntSafe(items[k].qty) || 1);
+        }
+      }
+
+      return {
+        num: idx + 1,
+        deliveryDate: formatDisplayDate(o.deliveryDate),
+        phone: String(o.phone || ""),
+        executor: o.orderType || "",
+        giftsText: giftsText,
+        qty: totalQty,
+        priceText: priceText,
+        total: parseIntSafe(o.total),
+        warehouse: o.warehouse || "",
+        status: normSt,
+        comment: o.comment || "",
+        rowColor: getStatusColor(normSt)
+      };
+    });
+
+    var breakdownParts = [];
+    for (var cg = 0; cg < catalog.gifts.length; cg++) {
+      var cn = catalog.gifts[cg].name;
+      if (byGift[cn]) breakdownParts.push(cn + ": " + byGift[cn] + " шт.");
+    }
+    var bKeys = Object.keys(byGift);
+    for (var bk = 0; bk < bKeys.length; bk++) {
+      var key = bKeys[bk];
+      var already = false;
+      for (var c2 = 0; c2 < catalog.gifts.length; c2++) {
+        if (catalog.gifts[c2].name === key) { already = true; break; }
+      }
+      if (!already) breakdownParts.push(key + ": " + byGift[key] + " шт.");
+    }
+
+    if (syncOrdersSheetBtn) {
+      syncOrdersSheetBtn.textContent = "Выгрузка...";
+      syncOrdersSheetBtn.disabled = true;
+    }
+
+    return fetch(url, {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        type: "orders",
+        orders: sheetOrders,
+        summary: {
+          activeOrders: activeOrdersCount,
+          totalQty: sumQty,
+          totalSum: sumMoney,
+          giftsBreakdownText: breakdownParts.join("; ")
+        }
+      })
+    })
+      .then(function () {
+        if (syncOrdersSheetBtn) {
+          syncOrdersSheetBtn.textContent = "В Таблице ✓";
+          syncOrdersSheetBtn.disabled = false;
+          setTimeout(function () {
+            if (syncOrdersSheetBtn) syncOrdersSheetBtn.textContent = "В Таблицу";
+          }, 2500);
+        }
+        if (googleSheetsStatusText) {
+          googleSheetsStatusText.textContent =
+            "Выгружено в Google Таблицу (заказов: " + sheetOrders.length + ")";
+        }
+      })
+      .catch(function () {
+        if (syncOrdersSheetBtn) {
+          syncOrdersSheetBtn.textContent = "В Таблицу";
+          syncOrdersSheetBtn.disabled = false;
+        }
+      });
+  }
+
+  function mapOrderToCloud(o) {
+    var items = getOrderItems(o);
+    var firstItem = items[0] || { giftName: "", qty: 1, price: 0, total: 0 };
+    var totalQty = getOrderTotalQty(o);
+    return {
+      id: o.id,
+      phone: o.phone || "",
+      order_type: o.orderType || "",
+      gift_name: items.length > 1 ? getOrderGiftsSummaryText(o) : (firstItem.giftName || ""),
+      qty: totalQty || 1,
+      price: parseIntSafe(firstItem.price),
+      total: parseIntSafe(o.total),
+      delivery_date: o.deliveryDate || "",
+      warehouse: o.warehouse || "",
+      status: normalizeStatus(o.status || "Принят"),
+      comment: o.comment || "",
+      created_at: o.createdAt || Date.now(),
+      items: items
+    };
+  }
+
+  function mapCloudToOrder(r) {
+    var rawItems = Array.isArray(r.items) && r.items.length ? r.items : null;
+    var items = rawItems
+      ? rawItems.map(function (it) {
+          var q = parseIntSafe(it.qty) || 1;
+          var p = parseIntSafe(it.price);
+          return {
+            giftName: it.giftName || "",
+            qty: q,
+            price: p,
+            total: it.total !== undefined ? parseIntSafe(it.total) : q * p
+          };
+        })
+      : [
+          {
+            giftName: r.gift_name || "",
+            qty: parseIntSafe(r.qty) || 1,
+            price: parseIntSafe(r.price),
+            total: parseIntSafe(r.total)
+          }
+        ];
+    return {
+      id: r.id,
+      phone: r.phone || "",
+      orderType: r.order_type || "",
+      giftName: r.gift_name || (items[0] ? items[0].giftName : ""),
+      qty: parseIntSafe(r.qty) || 1,
+      price: parseIntSafe(r.price),
+      total: parseIntSafe(r.total),
+      deliveryDate: r.delivery_date || "",
+      warehouse: r.warehouse || "",
+      status: normalizeStatus(r.status || "Принят"),
+      comment: r.comment || "",
+      createdAt: Number(r.created_at) || 0,
+      items: items
+    };
+  }
+
+  function syncOrdersFromCloud() {
+    return Promise.all([
+      cloudFetch("gift_catalog?id=eq.main", "GET"),
+      cloudFetch("gift_orders?order=created_at.asc", "GET")
+    ])
+      .then(function (results) {
+        var catRows = results[0] || [];
+        var ordRows = results[1] || [];
+
+        if (catRows.length > 0 && catRows[0].data) {
+          catalog = normalizeCatalogData(catRows[0].data);
+          saveCatalog();
+        } else {
+          syncCatalogToCloud();
+        }
+
+        orders = ordRows.map(mapCloudToOrder);
+        saveOrders();
+        populateOrderDropdowns();
+        checkDuplicatePhone();
+        renderOrdersTable();
+        renderGiftsDashboard();
+      })
+      .catch(function () {
+        // Офлайн — работаем с локальным кэшем
+      });
+  }
+
+  // Проверка дубликатов номера телефона
+  function getPhoneCounts() {
+    var counts = {};
+    for (var i = 0; i < orders.length; i++) {
+      var norm = normalizePhone(orders[i].phone);
+      if (!norm) continue;
+      counts[norm] = (counts[norm] || 0) + 1;
+    }
+    return counts;
+  }
+
+  function checkDuplicatePhone() {
+    if (!orderDuplicatePhoneAlert) return;
+    var norm = normalizePhone(orderPhoneInput.value);
+    if (norm.length < 4) {
+      orderDuplicatePhoneAlert.classList.add("hidden");
+      orderDuplicatePhoneAlert.style.display = "none";
+      orderDuplicatePhoneAlert.textContent = "";
+      return;
+    }
+    var matches = 0;
+    for (var i = 0; i < orders.length; i++) {
+      if (editingOrderId && orders[i].id === editingOrderId) continue;
+      if (normalizePhone(orders[i].phone) === norm) {
+        matches++;
+      }
+    }
+    if (matches > 0) {
+      orderDuplicatePhoneAlert.textContent =
+        "Этот номер уже есть в заказах (" + matches + " шт.) — проверьте перед сохранением";
+      orderDuplicatePhoneAlert.classList.remove("hidden");
+      orderDuplicatePhoneAlert.style.display = "block";
+    } else {
+      orderDuplicatePhoneAlert.classList.add("hidden");
+      orderDuplicatePhoneAlert.style.display = "none";
+      orderDuplicatePhoneAlert.textContent = "";
+    }
+  }
+
+  // Заполнение выпадающих списков формы заказов
+  function populateGiftSelectOptions(selectEl, preserveVal) {
+    var html = "";
+    for (var i = 0; i < catalog.gifts.length; i++) {
+      var g = catalog.gifts[i];
+      html += '<option value="' + escapeHtml(g.name) + '">' + escapeHtml(g.name) + "</option>";
+    }
+    selectEl.innerHTML = html;
+    if (preserveVal) {
+      var found = false;
+      for (var j = 0; j < catalog.gifts.length; j++) {
+        if (catalog.gifts[j].name === preserveVal) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        var opt = document.createElement("option");
+        opt.value = preserveVal;
+        opt.textContent = preserveVal;
+        selectEl.appendChild(opt);
+      }
+      selectEl.value = preserveVal;
+    }
+  }
+
+  function populateOrderDropdowns() {
+    var prevType = orderTypeSelect.value;
+    var prevFilterExec = orderFilterExecutorSelect ? orderFilterExecutorSelect.value : "ALL";
+    var prevWh = orderWarehouseSelect.value;
+    var prevFilterWh = orderFilterWarehouseSelect.value;
+
+    orderTypeSelect.innerHTML = "";
+    if (orderFilterExecutorSelect) {
+      orderFilterExecutorSelect.innerHTML = '<option value="ALL">Все исполнители</option>';
+    }
+    var seenExecs = {};
+    for (var t = 0; t < catalog.types.length; t++) {
+      var execName = catalog.types[t];
+      seenExecs[execName] = true;
+      var optT = document.createElement("option");
+      optT.value = execName;
+      optT.textContent = execName;
+      orderTypeSelect.appendChild(optT);
+
+      if (orderFilterExecutorSelect) {
+        var optFE = document.createElement("option");
+        optFE.value = execName;
+        optFE.textContent = execName;
+        orderFilterExecutorSelect.appendChild(optFE);
+      }
+    }
+    if (orderFilterExecutorSelect) {
+      for (var eo = 0; eo < orders.length; eo++) {
+        var ordExec = (orders[eo].orderType || "").trim();
+        if (ordExec && !seenExecs[ordExec]) {
+          seenExecs[ordExec] = true;
+          var optExtra = document.createElement("option");
+          optExtra.value = ordExec;
+          optExtra.textContent = ordExec;
+          orderFilterExecutorSelect.appendChild(optExtra);
+        }
+      }
+      if (prevFilterExec && (prevFilterExec === "ALL" || seenExecs[prevFilterExec])) {
+        orderFilterExecutorSelect.value = prevFilterExec;
+      }
+    }
+    if (prevType && catalog.types.indexOf(prevType) !== -1) orderTypeSelect.value = prevType;
+
+    orderWarehouseSelect.innerHTML = "";
+    orderFilterWarehouseSelect.innerHTML = '<option value="ALL">Все склады</option>';
+    for (var w = 0; w < catalog.warehouses.length; w++) {
+      var optW = document.createElement("option");
+      optW.value = catalog.warehouses[w];
+      optW.textContent = catalog.warehouses[w];
+      orderWarehouseSelect.appendChild(optW);
+
+      var optFW = document.createElement("option");
+      optFW.value = catalog.warehouses[w];
+      optFW.textContent = catalog.warehouses[w];
+      orderFilterWarehouseSelect.appendChild(optFW);
+    }
+    if (prevWh && catalog.warehouses.indexOf(prevWh) !== -1) orderWarehouseSelect.value = prevWh;
+    if (prevFilterWh) orderFilterWarehouseSelect.value = prevFilterWh;
+
+    var rowSelects = orderItemsContainer.querySelectorAll(".order-item-gift");
+    for (var r = 0; r < rowSelects.length; r++) {
+      populateGiftSelectOptions(rowSelects[r], rowSelects[r].value);
+      applyGiftSelectAccent(rowSelects[r]);
+    }
+    applyExecutorSelectColor();
+  }
+
+  function buildQtyOptionsHtml() {
+    var html = "";
+    for (var q = 1; q <= 100; q++) {
+      html += '<option value="' + q + '">' + q + " шт.</option>";
+    }
+    html += '<option value="custom">Своё...</option>';
+    return html;
+  }
+
+  function findGiftCatalogPrice(giftName) {
+    for (var i = 0; i < catalog.gifts.length; i++) {
+      if (catalog.gifts[i].name === giftName) {
+        return parseIntSafe(catalog.gifts[i].price);
+      }
+    }
+    return 0;
+  }
+
+  function updateOrderTotal() {
+    var rows = orderItemsContainer.querySelectorAll(".order-item-row");
+    var grandTotal = 0;
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var qtyEl = row.querySelector(".order-item-qty-input");
+      var priceEl = row.querySelector(".order-item-price");
+      var sumEl = row.querySelector(".order-item-sum");
+      var qty = Math.max(1, parseIntSafe(qtyEl.value));
+      var price = Math.max(0, parseIntSafe(priceEl.value));
+      var rowSum = qty * price;
+      if (sumEl) sumEl.textContent = formatMoney(rowSum);
+      grandTotal += rowSum;
+    }
+    orderTotalValue.textContent = formatMoney(grandTotal);
+  }
+
+  function updateRemoveButtonsState() {
+    var rows = orderItemsContainer.querySelectorAll(".order-item-row");
+    var disable = rows.length <= 1;
+    for (var i = 0; i < rows.length; i++) {
+      var btn = rows[i].querySelector(".order-item-remove");
+      if (btn) {
+        btn.disabled = disable;
+      }
+    }
+  }
+
+  function createOrderItemRow(itemData) {
+    var row = document.createElement("div");
+    row.className = "order-item-row";
+
+    var initGift = (itemData && itemData.giftName) || (catalog.gifts[0] ? catalog.gifts[0].name : "");
+    var initQty = (itemData && parseIntSafe(itemData.qty)) || 1;
+    var initPrice =
+      itemData && itemData.price !== undefined
+        ? parseIntSafe(itemData.price)
+        : findGiftCatalogPrice(initGift);
+
+    row.innerHTML =
+      '<select class="ui-select order-item-gift" aria-label="Подарок"></select>' +
+      '<div class="order-item-qty-wrap">' +
+        '<select class="ui-select order-item-qty-select" aria-label="Быстрое количество">' +
+          buildQtyOptionsHtml() +
+        "</select>" +
+        '<input type="number" class="ui-input order-item-qty-input" min="1" step="1" inputmode="numeric" value="' + initQty + '" aria-label="Количество">' +
+      "</div>" +
+      '<input type="number" class="ui-input order-item-price" min="0" step="50" inputmode="numeric" placeholder="Цена ₸" value="' + initPrice + '" aria-label="Цена за 1 шт.">' +
+      '<span class="order-item-sum">' + formatMoney(initQty * initPrice) + "</span>" +
+      '<button type="button" class="order-item-remove" title="Убрать позицию">✕</button>';
+
+    var giftSel = row.querySelector(".order-item-gift");
+    var qtySel = row.querySelector(".order-item-qty-select");
+    var qtyInput = row.querySelector(".order-item-qty-input");
+    var priceInput = row.querySelector(".order-item-price");
+    var removeBtn = row.querySelector(".order-item-remove");
+
+    populateGiftSelectOptions(giftSel, initGift);
+    applyGiftSelectAccent(giftSel);
+    qtySel.value = initQty >= 1 && initQty <= 100 ? String(initQty) : "custom";
+
+    giftSel.addEventListener("change", function () {
+      priceInput.value = findGiftCatalogPrice(giftSel.value);
+      applyGiftSelectAccent(giftSel);
+      updateOrderTotal();
+    });
+
+    qtySel.addEventListener("change", function () {
+      if (qtySel.value === "custom") {
+        qtyInput.focus();
+        qtyInput.select();
+      } else {
+        qtyInput.value = qtySel.value;
+        updateOrderTotal();
+      }
+    });
+
+    qtyInput.addEventListener("input", function () {
+      var n = parseIntSafe(qtyInput.value);
+      qtySel.value = n >= 1 && n <= 100 ? String(n) : "custom";
+      updateOrderTotal();
+    });
+
+    priceInput.addEventListener("input", updateOrderTotal);
+
+    removeBtn.addEventListener("click", function () {
+      var allRows = orderItemsContainer.querySelectorAll(".order-item-row");
+      if (allRows.length <= 1) return;
+      orderItemsContainer.removeChild(row);
+      updateRemoveButtonsState();
+      updateOrderTotal();
+    });
+
+    orderItemsContainer.appendChild(row);
+    updateRemoveButtonsState();
+    updateOrderTotal();
+  }
+
+  function setOrderItemRows(itemsList) {
+    orderItemsContainer.innerHTML = "";
+    var list = Array.isArray(itemsList) && itemsList.length ? itemsList : [null];
+    for (var i = 0; i < list.length; i++) {
+      createOrderItemRow(list[i]);
+    }
+  }
+
+  addOrderItemBtn.addEventListener("click", function () {
+    createOrderItemRow(null);
+  });
+
+  orderPhoneInput.addEventListener("input", function () {
+    var cleaned = orderPhoneInput.value.replace(/[^\d]/g, "");
+    if (orderPhoneInput.value !== cleaned) orderPhoneInput.value = cleaned;
+    checkDuplicatePhone();
+  });
+
+  // Цифровая клавиатура для телефона
+  function openMiniNumpad(title, currentVal, allowZero, onDone) {
+    var backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+    var raw = String(currentVal || "").replace(/[^\d]/g, "");
+
+    backdrop.innerHTML =
+      '<div class="numpad-dialog">' +
+        '<div class="modal-head">' +
+          '<span class="modal-title">' + escapeHtml(title) + "</span>" +
+          '<button type="button" class="modal-close">✕</button>' +
+        "</div>" +
+        '<div class="numpad-display">' + (raw || "0") + "</div>" +
+        '<div class="numpad-grid">' +
+          '<button type="button" class="numpad-key" data-k="1">1</button>' +
+          '<button type="button" class="numpad-key" data-k="2">2</button>' +
+          '<button type="button" class="numpad-key" data-k="3">3</button>' +
+          '<button type="button" class="numpad-key" data-k="4">4</button>' +
+          '<button type="button" class="numpad-key" data-k="5">5</button>' +
+          '<button type="button" class="numpad-key" data-k="6">6</button>' +
+          '<button type="button" class="numpad-key" data-k="7">7</button>' +
+          '<button type="button" class="numpad-key" data-k="8">8</button>' +
+          '<button type="button" class="numpad-key" data-k="9">9</button>' +
+          '<button type="button" class="numpad-key numpad-key-muted" data-k="77">+</button>' +
+          '<button type="button" class="numpad-key" data-k="0">0</button>' +
+          '<button type="button" class="numpad-key numpad-key-back" data-act="back">⌫</button>' +
+        "</div>" +
+        '<div class="calendar-actions">' +
+          '<button type="button" class="btn btn-secondary" data-act="clear">Очистить</button>' +
+          '<button type="button" class="btn btn-primary" data-act="done">Готово</button>' +
+        "</div>" +
+      "</div>";
+
+    var disp = backdrop.querySelector(".numpad-display");
+    function refresh() {
+      disp.textContent = raw || (allowZero ? "0" : "");
+    }
+
+    backdrop.addEventListener("click", function (e) {
+      var t = e.target;
+      if (t === backdrop || t.classList.contains("modal-close")) {
+        document.body.removeChild(backdrop);
+        return;
+      }
+      var k = t.getAttribute("data-k");
+      var act = t.getAttribute("data-act");
+      if (k === "77") {
+        if (raw.length < 12) raw += "77";
+        refresh();
+      } else if (k !== null) {
+        if (raw.length < 15) raw += k;
+        refresh();
+      } else if (act === "back") {
+        raw = raw.slice(0, -1);
+        refresh();
+      } else if (act === "clear") {
+        raw = "";
+        refresh();
+      } else if (act === "done") {
+        onDone(raw);
+        document.body.removeChild(backdrop);
+      }
+    });
+
+    document.body.appendChild(backdrop);
+  }
+
+  orderPhoneNumpadBtn.addEventListener("click", function () {
+    openMiniNumpad("Номер телефона (цифры)", orderPhoneInput.value, false, function (val) {
+      orderPhoneInput.value = val;
+      checkDuplicatePhone();
+    });
+  });
+
+  // Мини-календарь (для даты выдачи заказа и для фильтра заказов по дате)
+  function openMiniDatePicker(title, curIso, allowClear, onPick) {
+    var backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+
+    // Определим месяц по умолчанию: выбранная дата, либо ближайший месяц с заказами / текущий месяц
+    var baseDate = new Date();
+    var vYear = baseDate.getFullYear();
+    var vMonth = baseDate.getMonth();
+    if (curIso) {
+      var parts = curIso.split("-");
+      if (parts.length === 3) {
+        vYear = parseInt(parts[0], 10) || vYear;
+        vMonth = (parseInt(parts[1], 10) || (vMonth + 1)) - 1;
+      }
+    }
+
+    var datesWithOrders = {};
+    for (var oi = 0; oi < orders.length; oi++) {
+      if (orders[oi].deliveryDate && normalizeStatus(orders[oi].status) !== "Отменён") {
+        datesWithOrders[orders[oi].deliveryDate] = true;
+      }
+    }
+
+    backdrop.innerHTML =
+      '<div class="calendar-dialog">' +
+        '<div class="modal-head">' +
+          '<span class="modal-title">' + escapeHtml(title) + "</span>" +
+          '<button type="button" class="modal-close">✕</button>' +
+        "</div>" +
+        '<div class="calendar-nav">' +
+          '<button type="button" class="calendar-nav-btn" data-cal="prev">‹</button>' +
+          '<strong class="calendar-month-label"></strong>' +
+          '<button type="button" class="calendar-nav-btn" data-cal="next">›</button>' +
+        "</div>" +
+        '<div class="calendar-weekdays">' +
+          "<span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>" +
+        "</div>" +
+        '<div class="calendar-days-grid"></div>' +
+        '<div class="calendar-actions">' +
+          (allowClear
+            ? '<button type="button" class="btn btn-secondary" data-cal="clear">Все даты</button>'
+            : '<button type="button" class="btn btn-secondary" data-cal="close">Закрыть</button>') +
+          '<button type="button" class="btn btn-primary" data-cal="today">Сегодня</button>' +
+        "</div>" +
+      "</div>";
+
+    var label = backdrop.querySelector(".calendar-month-label");
+    var grid = backdrop.querySelector(".calendar-days-grid");
+
+    function draw() {
+      label.textContent = MONTH_NAMES_RU[vMonth] + " " + vYear;
+      var firstDay = new Date(vYear, vMonth, 1).getDay();
+      var offset = firstDay === 0 ? 6 : firstDay - 1;
+      var daysInMonth = new Date(vYear, vMonth + 1, 0).getDate();
+      var todayIso = toIsoDate(new Date());
+
+      var html = "";
+      for (var b = 0; b < offset; b++) {
+        html += '<div class="calendar-day empty"></div>';
+      }
+      for (var d = 1; d <= daysInMonth; d++) {
+        var mStr = String(vMonth + 1);
+        if (mStr.length < 2) mStr = "0" + mStr;
+        var dStr = String(d);
+        if (dStr.length < 2) dStr = "0" + dStr;
+        var iso = vYear + "-" + mStr + "-" + dStr;
+        var cls = "calendar-day";
+        if (iso === curIso) cls += " selected";
+        if (iso === todayIso) cls += " today";
+        if (datesWithOrders[iso]) cls += " has-orders";
+        html += '<button type="button" class="' + cls + '" data-iso="' + iso + '">' + d + "</button>";
+      }
+      grid.innerHTML = html;
+    }
+
+    backdrop.addEventListener("click", function (ev) {
+      var t = ev.target;
+      if (t === backdrop || t.classList.contains("modal-close") || t.getAttribute("data-cal") === "close") {
+        document.body.removeChild(backdrop);
+        return;
+      }
+      var act = t.getAttribute("data-cal");
+      if (act === "prev") {
+        vMonth--;
+        if (vMonth < 0) { vMonth = 11; vYear--; }
+        draw();
+      } else if (act === "next") {
+        vMonth++;
+        if (vMonth > 11) { vMonth = 0; vYear++; }
+        draw();
+      } else if (act === "clear") {
+        onPick("");
+        document.body.removeChild(backdrop);
+      } else if (act === "today") {
+        onPick(toIsoDate(new Date()));
+        document.body.removeChild(backdrop);
+      } else if (t.getAttribute("data-iso")) {
+        onPick(t.getAttribute("data-iso"));
+        document.body.removeChild(backdrop);
+      }
+    });
+
+    draw();
+    document.body.appendChild(backdrop);
+  }
+
+  function openOrderDatePicker() {
+    var curIso = orderDateInput.getAttribute("data-iso") || "";
+    openMiniDatePicker("Дата выдачи заказа", curIso, false, function (pickedIso) {
+      orderDateInput.setAttribute("data-iso", pickedIso);
+      orderDateInput.value = formatDisplayDate(pickedIso);
+      orderDateInput.classList.remove("input-invalid");
+    });
+  }
+
+  function updateFilterDateUI() {
+    if (!orderFilterDateBtn || !orderFilterDateLabel) return;
+    if (orderFilterDateIso) {
+      orderFilterDateLabel.textContent = formatDisplayDate(orderFilterDateIso);
+      orderFilterDateBtn.classList.add("is-active");
+      if (orderFilterDateClearBtn) orderFilterDateClearBtn.classList.remove("hidden");
+    } else {
+      orderFilterDateLabel.textContent = "Все даты";
+      orderFilterDateBtn.classList.remove("is-active");
+      if (orderFilterDateClearBtn) orderFilterDateClearBtn.classList.add("hidden");
+    }
+  }
+
+  orderDateInput.addEventListener("click", openOrderDatePicker);
+  orderTypeSelect.addEventListener("change", applyExecutorSelectColor);
+
+  if (orderFilterDateBtn) {
+    orderFilterDateBtn.addEventListener("click", function () {
+      openMiniDatePicker("Фильтр заказов по дате", orderFilterDateIso, true, function (pickedIso) {
+        orderFilterDateIso = pickedIso || "";
+        updateFilterDateUI();
+        renderOrdersTable();
+      });
+    });
+  }
+  if (orderFilterDateClearBtn) {
+    orderFilterDateClearBtn.addEventListener("click", function () {
+      orderFilterDateIso = "";
+      updateFilterDateUI();
+      renderOrdersTable();
+    });
+  }
+
+  function resetOrderForm() {
+    editingOrderId = null;
+    orderPhoneInput.value = "";
+    orderCommentInput.value = "";
+    orderStatusSelect.value = "Принят";
+
+    // По умолчанию для нового заказа дата выдачи пустая (обязательна к выбору)
+    orderDateInput.setAttribute("data-iso", "");
+    orderDateInput.value = "";
+    orderDateInput.classList.remove("input-invalid");
+
+    if (catalog.types.length) orderTypeSelect.value = catalog.types[0];
+    applyExecutorSelectColor();
+    if (catalog.warehouses.length) orderWarehouseSelect.value = catalog.warehouses[0];
+
+    setOrderItemRows([null]);
+    checkDuplicatePhone();
+
+    orderCancelEditBtn.classList.add("hidden");
+    orderSubmitBtn.textContent = "Сохранить заказ";
+  }
+
+  orderResetBtn.addEventListener("click", resetOrderForm);
+  orderCancelEditBtn.addEventListener("click", resetOrderForm);
+
+  // Сохранение / обновление заказа
+  orderForm.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var phone = normalizePhone(orderPhoneInput.value);
+    if (!phone || phone.length < 5) {
+      alert("Введите корректный номер телефона (только цифры, минимум 5 цифр).");
+      orderPhoneInput.focus();
+      return;
+    }
+
+    var rowEls = orderItemsContainer.querySelectorAll(".order-item-row");
+    var items = [];
+    var grandTotal = 0;
+    var totalQty = 0;
+    for (var i = 0; i < rowEls.length; i++) {
+      var row = rowEls[i];
+      var gName = row.querySelector(".order-item-gift").value;
+      var q = Math.max(1, parseIntSafe(row.querySelector(".order-item-qty-input").value));
+      var p = Math.max(0, parseIntSafe(row.querySelector(".order-item-price").value));
+      var itemTotal = q * p;
+      items.push({
+        giftName: gName,
+        qty: q,
+        price: p,
+        total: itemTotal
+      });
+      grandTotal += itemTotal;
+      totalQty += q;
+    }
+
+    var deliveryDate = (orderDateInput.getAttribute("data-iso") || "").trim();
+    if (!deliveryDate) {
+      orderDateInput.classList.add("input-invalid");
+      alert("Пожалуйста, выберите дату выдачи заказа.");
+      openOrderDatePicker();
+      return;
+    }
+    orderDateInput.classList.remove("input-invalid");
+    var existing = null;
+    if (editingOrderId) {
+      for (var k = 0; k < orders.length; k++) {
+        if (orders[k].id === editingOrderId) {
+          existing = orders[k];
+          break;
+        }
+      }
+    }
+
+    var payload = {
+      id: editingOrderId || ("ord_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7)),
+      phone: phone,
+      orderType: orderTypeSelect.value || "",
+      giftName: items.length > 1 ? items.map(function (it) { return it.giftName; }).join(", ") : items[0].giftName,
+      qty: totalQty,
+      price: items[0].price,
+      total: grandTotal,
+      deliveryDate: deliveryDate,
+      warehouse: orderWarehouseSelect.value || "",
+      status: normalizeStatus(orderStatusSelect.value || "Принят"),
+      comment: orderCommentInput.value.trim(),
+      createdAt: existing ? existing.createdAt : Date.now(),
+      items: items
+    };
+
+    if (editingOrderId) {
+      for (var j = 0; j < orders.length; j++) {
+        if (orders[j].id === editingOrderId) {
+          orders[j] = payload;
+          break;
+        }
+      }
+    } else {
+      orders.push(payload);
+    }
+
+    saveOrders();
+    populateOrderDropdowns();
+    resetOrderForm();
+    renderOrdersTable();
+    renderGiftsDashboard();
+
+    cloudFetch("gift_orders", "POST", mapOrderToCloud(payload)).catch(function () {});
+    syncOrdersToGoogleSheets();
+  });
+
+  function statusBadgeClass(st) {
+    var norm = normalizeStatus(st);
+    if (norm === "Выдан") return "status-badge is-done";
+    if (norm === "Собран") return "status-badge is-ready";
+    return "status-badge is-new";
+  }
+
+  function buildOrderNumberMap() {
+    var chrono = orders.slice().sort(function (a, b) {
+      var ta = Number(a.createdAt) || 0;
+      var tb = Number(b.createdAt) || 0;
+      if (ta !== tb) return ta - tb;
+      return String(a.id).localeCompare(String(b.id));
+    });
+    var map = {};
+    for (var i = 0; i < chrono.length; i++) {
+      map[chrono[i].id] = i + 1;
+    }
+    return map;
+  }
+
+  function updateSortHeadersUI() {
+    if (!ordersTable) return;
+    var ths = ordersTable.querySelectorAll("th.sortable-th");
+    for (var i = 0; i < ths.length; i++) {
+      var th = ths[i];
+      var key = th.getAttribute("data-sort");
+      var arrow = th.querySelector(".sort-arrow");
+      if (key === sortKey) {
+        th.classList.add("is-sorted");
+        if (arrow) arrow.textContent = sortDir === "asc" ? "▲" : "▼";
+      } else {
+        th.classList.remove("is-sorted");
+        if (arrow) arrow.textContent = "";
+      }
+    }
+  }
+
+  function getSortValue(o, key, numMap) {
+    if (key === "num") return numMap[o.id] || 0;
+    if (key === "deliveryDate") return o.deliveryDate || "";
+    if (key === "phone") return normalizePhone(o.phone);
+    if (key === "giftName") return getOrderGiftsSummaryText(o).toLowerCase();
+    if (key === "qty") return getOrderTotalQty(o);
+    if (key === "price") {
+      var items = getOrderItems(o);
+      return items.length ? parseIntSafe(items[0].price) : 0;
+    }
+    if (key === "total") return parseIntSafe(o.total);
+    if (key === "warehouse") return (o.warehouse || "").toLowerCase();
+    return numMap[o.id] || 0;
+  }
+
+  function buildInlineStatusOptionsHtml(currentStatus) {
+    var norm = normalizeStatus(currentStatus);
+    var html = "";
+    for (var i = 0; i < STATUS_LIST.length; i++) {
+      var st = STATUS_LIST[i];
+      var sel = st === norm ? " selected" : "";
+      html += '<option value="' + escapeHtml(st) + '"' + sel + ">" + escapeHtml(st) + "</option>";
+    }
+    return html;
+  }
+
+  function renderOrdersTable() {
+    var q = (orderSearchInput.value || "").trim().toLowerCase();
+    var fExec = orderFilterExecutorSelect ? (orderFilterExecutorSelect.value || "ALL") : "ALL";
+    var fStatus = orderFilterStatusSelect.value || "all";
+    var fWh = orderFilterWarehouseSelect.value || "ALL";
+
+    var numMap = buildOrderNumberMap();
+    var phoneCounts = getPhoneCounts();
+
+    updateSortHeadersUI();
+
+    var filtered = orders.filter(function (o) {
+      var oSt = normalizeStatus(o.status);
+      if (orderFilterDateIso && o.deliveryDate !== orderFilterDateIso) return false;
+      if (fExec.toUpperCase() !== "ALL" && (o.orderType || "") !== fExec) return false;
+      if (fStatus.toUpperCase() !== "ALL" && oSt !== fStatus) return false;
+      if (fWh.toUpperCase() !== "ALL" && o.warehouse !== fWh) return false;
+      if (q) {
+        var hay = [
+          String(numMap[o.id] || ""),
+          o.phone,
+          getOrderGiftsSummaryText(o),
+          o.orderType,
+          o.warehouse,
+          o.comment
+        ].join(" ").toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+
+    filtered.sort(function (a, b) {
+      var va = getSortValue(a, sortKey, numMap);
+      var vb = getSortValue(b, sortKey, numMap);
+      var cmp = 0;
+      if (typeof va === "number" && typeof vb === "number") {
+        cmp = va - vb;
+      } else {
+        cmp = String(va).localeCompare(String(vb), "ru");
+      }
+      if (cmp === 0) {
+        cmp = (numMap[a.id] || 0) - (numMap[b.id] || 0);
+      }
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+
+    // Подсчёт строки итогов по текущей выборке (количество каждого подарка, общее кол-во и сумма)
+    var sumOrdersCount = 0;
+    var sumTotalQty = 0;
+    var sumTotalMoney = 0;
+    var sumByGift = {};
+    for (var sIdx = 0; sIdx < filtered.length; sIdx++) {
+      var so = filtered[sIdx];
+      var soSt = normalizeStatus(so.status);
+      if (fStatus.toUpperCase() === "ALL" && soSt === "Отменён") continue;
+      sumOrdersCount += 1;
+      sumTotalMoney += parseIntSafe(so.total);
+      var sItems = getOrderItems(so);
+      for (var si = 0; si < sItems.length; si++) {
+        var sgName = sItems[si].giftName || "Без названия";
+        var sgQty = parseIntSafe(sItems[si].qty) || 1;
+        sumTotalQty += sgQty;
+        sumByGift[sgName] = (sumByGift[sgName] || 0) + sgQty;
+      }
+    }
+
+    var orderedGiftKeys = [];
+    for (var cg = 0; cg < catalog.gifts.length; cg++) {
+      var catG = catalog.gifts[cg].name;
+      if (sumByGift[catG]) orderedGiftKeys.push(catG);
+    }
+    var extraKeys = Object.keys(sumByGift);
+    for (var ek = 0; ek < extraKeys.length; ek++) {
+      if (orderedGiftKeys.indexOf(extraKeys[ek]) === -1) orderedGiftKeys.push(extraKeys[ek]);
+    }
+
+    var giftBreakdownInlineHtml = orderedGiftKeys
+      .map(function (gk) {
+        return (
+          '<span class="orders-totals-gift-item">' +
+          renderGiftBadgeHtml(gk) +
+          " <strong>" + formatPlainNumber(sumByGift[gk]) + " шт.</strong>" +
+          "</span>"
+        );
+      })
+      .join("");
+
+    if (ordersTotalsBar) {
+      ordersTotalsBar.innerHTML =
+        '<div class="orders-totals-main">' +
+          "<span>Заказов: <strong>" + sumOrdersCount + "</strong></span>" +
+          "<span>Всего подарков: <strong>" + formatPlainNumber(sumTotalQty) + " шт.</strong></span>" +
+          "<span>Сумма: <strong>" + formatMoney(sumTotalMoney) + "</strong></span>" +
+        "</div>" +
+        (giftBreakdownInlineHtml
+          ? '<div class="orders-totals-gifts">' + giftBreakdownInlineHtml + "</div>"
+          : "");
+    }
+
+    if (!filtered.length) {
+      ordersTableBody.innerHTML =
+        '<tr><td colspan="9" class="empty-state">Заказы не найдены. Измените фильтр или добавьте заказ выше.</td></tr>';
+      if (ordersTableFoot) ordersTableFoot.innerHTML = "";
+      return;
+    }
+
+    var html = "";
+    for (var i = 0; i < filtered.length; i++) {
+      var o = filtered[i];
+      var ordNum = numMap[o.id] || (i + 1);
+      var normPhone = normalizePhone(o.phone);
+      var dupCount = normPhone ? (phoneCounts[normPhone] || 0) : 0;
+      var isDup = dupCount > 1;
+      var normSt = normalizeStatus(o.status);
+      var rowBg = getStatusColor(normSt);
+
+      var items = getOrderItems(o);
+      var totalQty = getOrderTotalQty(o);
+
+      var giftHtml = "";
+      var priceHtml = "";
+      if (items.length === 1) {
+        giftHtml = renderGiftBadgeHtml(items[0].giftName);
+        priceHtml = formatMoney(items[0].price);
+      } else {
+        giftHtml = items
+          .map(function (it) {
+            return (
+              '<span class="sub-line">' +
+              renderGiftBadgeHtml(it.giftName) +
+              " × <strong>" +
+              it.qty +
+              "</strong> шт.</span>"
+            );
+          })
+          .join("");
+        priceHtml = '<span class="cell-sub">по позициям</span>';
+      }
+
+      var dupBadge = isDup
+        ? ' <span class="dup-phone-badge" title="Повторный номер телефона в базе">повтор ×' + dupCount + "</span>"
+        : "";
+
+      html +=
+        '<tr class="order-colored-row" style="background-color: ' + escapeHtml(rowBg) + ';">' +
+          '<td class="order-num-cell">' + ordNum + "</td>" +
+          '<td style="white-space: nowrap;"><strong>' + escapeHtml(formatDisplayDate(o.deliveryDate)) + "</strong></td>" +
+          "<td>" +
+            "<div><strong>" + escapeHtml(o.phone) + "</strong>" + dupBadge + "</div>" +
+            (o.orderType ? '<span class="cell-sub">Исп.: ' + renderExecutorColoredHtml(o.orderType) + "</span>" : "") +
+          "</td>" +
+          "<td>" +
+            giftHtml +
+            (o.comment ? '<span class="cell-sub cell-comment">' + escapeHtml(o.comment) + "</span>" : "") +
+          "</td>" +
+          '<td class="num"><strong>' + formatPlainNumber(totalQty) + "</strong> шт.</td>" +
+          '<td class="num">' + priceHtml + "</td>" +
+          '<td class="num col-total">' + formatMoney(o.total) + "</td>" +
+          "<td>" +
+            '<div style="font-weight: 600;">' + escapeHtml(o.warehouse) + "</div>" +
+            '<select class="order-status-select" data-ord-status="' + escapeHtml(o.id) + '" aria-label="Статус заказа">' +
+              buildInlineStatusOptionsHtml(normSt) +
+            "</select>" +
+          "</td>" +
+          "<td>" +
+            '<div class="row-actions-group">' +
+              (normSt !== "Выдан"
+                ? '<button type="button" class="row-done-btn" data-ord-done="' + escapeHtml(o.id) + '" title="Отметить выданным">✓</button>'
+                : "") +
+              '<button type="button" class="row-edit-btn" data-ord-edit="' + escapeHtml(o.id) + '" title="Редактировать">Изм.</button>' +
+              '<button type="button" class="row-delete-btn" data-ord-del="' + escapeHtml(o.id) + '" title="Удалить">✕</button>' +
+            "</div>" +
+          "</td>" +
+        "</tr>";
+    }
+    ordersTableBody.innerHTML = html;
+
+    if (ordersTableFoot) {
+      ordersTableFoot.innerHTML =
+        '<tr class="orders-tfoot-row">' +
+          '<td colspan="3">ИТОГО (' + sumOrdersCount + " зак.)</td>" +
+          "<td>" +
+            (giftBreakdownInlineHtml
+              ? '<div class="orders-totals-gifts">' + giftBreakdownInlineHtml + "</div>"
+              : "") +
+          "</td>" +
+          '<td class="num"><strong>' + formatPlainNumber(sumTotalQty) + "</strong> шт.</td>" +
+          '<td class="num"></td>' +
+          '<td class="num col-total">' + formatMoney(sumTotalMoney) + "</td>" +
+          '<td colspan="2"></td>' +
+        "</tr>";
+    }
+  }
+
+  if (ordersTable) {
+    var sortableThs = ordersTable.querySelectorAll("th.sortable-th");
+    for (var sth = 0; sth < sortableThs.length; sth++) {
+      sortableThs[sth].addEventListener("click", function () {
+        var clickedKey = this.getAttribute("data-sort");
+        if (!clickedKey) return;
+        if (sortKey === clickedKey) {
+          sortDir = sortDir === "asc" ? "desc" : "asc";
+        } else {
+          sortKey = clickedKey;
+          sortDir = "asc";
+        }
+        renderOrdersTable();
+      });
+    }
+  }
+
+  function updateOrderStatus(id, nextStatus) {
+    for (var i = 0; i < orders.length; i++) {
+      if (orders[i].id === id) {
+        orders[i].status = normalizeStatus(nextStatus);
+        saveOrders();
+        renderOrdersTable();
+        renderGiftsDashboard();
+        cloudFetch("gift_orders", "POST", mapOrderToCloud(orders[i])).catch(function () {});
+        syncOrdersToGoogleSheets();
+        break;
+      }
+    }
+  }
+
+  ordersTableBody.addEventListener("change", function (e) {
+    var statusId = e.target && e.target.getAttribute("data-ord-status");
+    if (statusId) {
+      updateOrderStatus(statusId, e.target.value);
+    }
+  });
+
+  ordersTableBody.addEventListener("click", function (e) {
+    var doneId = e.target && e.target.getAttribute("data-ord-done");
+    if (doneId) {
+      updateOrderStatus(doneId, "Выдан");
+      return;
+    }
+
+    var editId = e.target && e.target.getAttribute("data-ord-edit");
+    if (editId) {
+      for (var i = 0; i < orders.length; i++) {
+        if (orders[i].id === editId) {
+          var o = orders[i];
+          editingOrderId = o.id;
+          orderPhoneInput.value = o.phone || "";
+          if (o.orderType) {
+            if (catalog.types.indexOf(o.orderType) === -1) {
+              var optT = document.createElement("option");
+              optT.value = o.orderType;
+              optT.textContent = o.orderType;
+              orderTypeSelect.appendChild(optT);
+            }
+            orderTypeSelect.value = o.orderType;
+          }
+          setOrderItemRows(getOrderItems(o));
+          applyExecutorSelectColor();
+          orderDateInput.setAttribute("data-iso", o.deliveryDate || "");
+          orderDateInput.value = formatDisplayDate(o.deliveryDate || "");
+          orderDateInput.classList.remove("input-invalid");
+          if (o.warehouse) {
+            if (catalog.warehouses.indexOf(o.warehouse) === -1) {
+              var optW = document.createElement("option");
+              optW.value = o.warehouse;
+              optW.textContent = o.warehouse;
+              orderWarehouseSelect.appendChild(optW);
+            }
+            orderWarehouseSelect.value = o.warehouse;
+          }
+          orderStatusSelect.value = normalizeStatus(o.status || "Принят");
+          orderCommentInput.value = o.comment || "";
+          checkDuplicatePhone();
+          orderCancelEditBtn.classList.remove("hidden");
+          orderSubmitBtn.textContent = "Обновить заказ";
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          break;
+        }
+      }
+      return;
+    }
+
+    var delId = e.target && e.target.getAttribute("data-ord-del");
+    if (delId) {
+      if (!confirm("Удалить этот заказ?")) return;
+      orders = orders.filter(function (item) { return item.id !== delId; });
+      saveOrders();
+      checkDuplicatePhone();
+      renderOrdersTable();
+      renderGiftsDashboard();
+      cloudFetch("gift_orders?id=eq." + encodeURIComponent(delId), "DELETE").catch(function () {});
+      syncOrdersToGoogleSheets();
+    }
+  });
+
+  if (syncOrdersSheetBtn) {
+    syncOrdersSheetBtn.addEventListener("click", function () {
+      syncOrdersToGoogleSheets();
+    });
+  }
+  if (saveGoogleSheetsBtn) {
+    saveGoogleSheetsBtn.addEventListener("click", function () {
+      setTimeout(function () {
+        syncOrdersToGoogleSheets();
+      }, 600);
+    });
+  }
+
+  orderSearchInput.addEventListener("input", renderOrdersTable);
+  if (orderFilterExecutorSelect) {
+    orderFilterExecutorSelect.addEventListener("change", renderOrdersTable);
+  }
+  orderFilterStatusSelect.addEventListener("change", renderOrdersTable);
+  orderFilterWarehouseSelect.addEventListener("change", renderOrdersTable);
+
+  function renderBreakdownList(container, mapObj, isStatusMap) {
+    if (!container) return;
+    var keys = Object.keys(mapObj).sort(function (a, b) {
+      return mapObj[b].qty - mapObj[a].qty;
+    });
+    if (!keys.length) {
+      container.innerHTML = '<div class="muted-text">Нет данных</div>';
+      return;
+    }
+    var html = "";
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      var row = mapObj[k];
+      var dotHtml = isStatusMap
+        ? '<span class="status-color-dot" style="background-color: ' + escapeHtml(getStatusColor(k)) + ';"></span>'
+        : "";
+      html +=
+        '<div class="mini-summary-row">' +
+          '<span class="mini-summary-name">' + dotHtml + escapeHtml(k) + "</span>" +
+          '<strong class="mini-summary-val">' +
+            row.orders + " зак. · " + formatPlainNumber(row.qty) + " шт. · " + formatMoney(row.sum) +
+          "</strong>" +
+        "</div>";
+    }
+    container.innerHTML = html;
+  }
+
+  // Вкладка "Подарки": сводка + остатки + разбивки (по складам и статусам) + календарь выдачи
+  function renderGiftsDashboard() {
+    var activeOrders = 0;
+    var totalQty = 0;
+    var notReadyQty = 0;
+    var pendingQty = 0;
+    var totalSum = 0;
+    var byGift = {};
+    var byWarehouse = {};
+    var byStatus = {};
+
+    for (var cg = 0; cg < catalog.gifts.length; cg++) {
+      var cgName = catalog.gifts[cg].name;
+      if (!byGift[cgName]) {
+        byGift[cgName] = { ordered: 0, notReady: 0, done: 0, sum: 0 };
+      }
+    }
+
+    for (var i = 0; i < orders.length; i++) {
+      var o = orders[i];
+      var oQty = getOrderTotalQty(o);
+      var oSum = parseIntSafe(o.total);
+      var stKey = normalizeStatus(o.status || "Принят");
+
+      if (!byStatus[stKey]) byStatus[stKey] = { orders: 0, qty: 0, sum: 0 };
+      byStatus[stKey].orders += 1;
+      byStatus[stKey].qty += oQty;
+      byStatus[stKey].sum += oSum;
+
+      if (stKey === "Отменён") continue;
+
+      activeOrders += 1;
+      totalQty += oQty;
+      totalSum += oSum;
+      if (stKey === "Принят") notReadyQty += oQty;
+      if (stKey !== "Выдан") pendingQty += oQty;
+
+      var whKey = o.warehouse || "Не указан";
+      if (!byWarehouse[whKey]) byWarehouse[whKey] = { orders: 0, qty: 0, sum: 0 };
+      byWarehouse[whKey].orders += 1;
+      byWarehouse[whKey].qty += oQty;
+      byWarehouse[whKey].sum += oSum;
+
+      var items = getOrderItems(o);
+      for (var j = 0; j < items.length; j++) {
+        var it = items[j];
+        var gName = it.giftName || "Без названия";
+        var q = parseIntSafe(it.qty) || 1;
+        var s = parseIntSafe(it.total);
+        if (!byGift[gName]) byGift[gName] = { ordered: 0, notReady: 0, done: 0, sum: 0 };
+        byGift[gName].ordered += q;
+        if (stKey === "Принят") byGift[gName].notReady += q;
+        if (stKey === "Выдан") byGift[gName].done += q;
+        byGift[gName].sum += s;
+      }
+    }
+
+    giftsKpiOrders.textContent = String(activeOrders);
+    giftsKpiQty.textContent = formatPlainNumber(totalQty) + " шт.";
+    if (giftsKpiNotReady) {
+      giftsKpiNotReady.textContent = formatPlainNumber(notReadyQty) + " шт.";
+    }
+    giftsKpiPending.textContent = formatPlainNumber(pendingQty) + " шт.";
+    giftsKpiSum.textContent = formatMoney(totalSum);
+
+    var giftNames = Object.keys(byGift).sort(function (a, b) {
+      return byGift[b].ordered - byGift[a].ordered;
+    });
+
+    if (!giftNames.length) {
+      giftsSummaryTableBody.innerHTML =
+        '<tr><td colspan="7" class="empty-state">Пока нет подарков.</td></tr>';
+    } else {
+      var rowsHtml = "";
+      for (var k = 0; k < giftNames.length; k++) {
+        var g = giftNames[k];
+        var st = byGift[g];
+        var hasStock = catalog.stock && catalog.stock[g] !== undefined && catalog.stock[g] !== "";
+        var stockVal = hasStock ? parseIntSafe(catalog.stock[g]) : "";
+        var freeHtml = '<span class="muted-text">—</span>';
+        if (hasStock) {
+          var free = stockVal - st.ordered;
+          var freeCls = free >= 0 ? "stock-free-pos" : "stock-free-neg";
+          freeHtml = '<span class="' + freeCls + '">' + formatPlainNumber(free) + " шт.</span>";
+        }
+        var notReadyHtml =
+          st.notReady > 0
+            ? '<span class="not-ready-pos">' + formatPlainNumber(st.notReady) + " шт.</span>"
+            : '<span class="muted-text">0 шт.</span>';
+
+        rowsHtml +=
+          "<tr>" +
+            "<td>" + renderGiftBadgeHtml(g) + "</td>" +
+            '<td class="num">' +
+              '<input type="number" min="0" step="1" inputmode="numeric" class="stock-input" ' +
+              'data-stock-gift="' + escapeHtml(g) + '" ' +
+              'value="' + (hasStock ? stockVal : "") + '" placeholder="0">' +
+            "</td>" +
+            '<td class="num"><strong>' + formatPlainNumber(st.ordered) + "</strong> шт.</td>" +
+            '<td class="num">' + notReadyHtml + "</td>" +
+            '<td class="num">' + formatPlainNumber(st.done) + " шт.</td>" +
+            '<td class="num stock-free-cell">' + freeHtml + "</td>" +
+            '<td class="num col-total">' + formatMoney(st.sum) + "</td>" +
+          "</tr>";
+      }
+      giftsSummaryTableBody.innerHTML = rowsHtml;
+    }
+
+    renderBreakdownList(giftsByWarehouseList, byWarehouse, false);
+    renderBreakdownList(giftsByStatusList, byStatus, true);
+
+    renderGiftsCalendar();
+    renderGiftsDayList();
+  }
+
+  // Ввод остатка "В наличии" прямо в таблице Подарков
+  giftsSummaryTableBody.addEventListener("input", function (e) {
+    var inp = e.target;
+    if (!inp || !inp.classList.contains("stock-input")) return;
+    var gName = inp.getAttribute("data-stock-gift");
+    if (!gName) return;
+
+    if (!catalog.stock) catalog.stock = {};
+    var raw = String(inp.value || "").trim();
+    if (raw === "") {
+      delete catalog.stock[gName];
+    } else {
+      catalog.stock[gName] = Math.max(0, parseIntSafe(raw));
+    }
+    saveCatalog();
+
+    var ordered = 0;
+    for (var i = 0; i < orders.length; i++) {
+      if (normalizeStatus(orders[i].status) === "Отменён") continue;
+      var items = getOrderItems(orders[i]);
+      for (var j = 0; j < items.length; j++) {
+        if ((items[j].giftName || "Без названия") === gName) {
+          ordered += parseIntSafe(items[j].qty) || 1;
+        }
+      }
+    }
+    var tr = inp.closest("tr");
+    var freeCell = tr ? tr.querySelector(".stock-free-cell") : null;
+    if (freeCell) {
+      if (raw === "") {
+        freeCell.innerHTML = '<span class="muted-text">—</span>';
+      } else {
+        var free = catalog.stock[gName] - ordered;
+        var cls = free >= 0 ? "stock-free-pos" : "stock-free-neg";
+        freeCell.innerHTML = '<span class="' + cls + '">' + formatPlainNumber(free) + " шт.</span>";
+      }
+    }
+  });
+
+  giftsSummaryTableBody.addEventListener("change", function (e) {
+    var inp = e.target;
+    if (!inp || !inp.classList.contains("stock-input")) return;
+    syncCatalogToCloud();
+  });
+
+  function renderGiftsCalendar() {
+    giftsCalMonthLabel.textContent = MONTH_NAMES_RU[giftsCalMonth] + " " + giftsCalYear;
+
+    var byDay = {};
+    var monthGiftsSeen = {};
+    var monthPrefix =
+      giftsCalYear +
+      "-" +
+      (giftsCalMonth + 1 < 10 ? "0" + (giftsCalMonth + 1) : String(giftsCalMonth + 1)) +
+      "-";
+
+    for (var i = 0; i < orders.length; i++) {
+      var o = orders[i];
+      var st = normalizeStatus(o.status);
+      if (!o.deliveryDate || st === "Отменён") continue;
+      if (!byDay[o.deliveryDate]) {
+        byDay[o.deliveryDate] = { count: 0, qty: 0, notReadyQty: 0, pendingQty: 0, byGift: {} };
+      }
+      var items = getOrderItems(o);
+      var qTotal = 0;
+      for (var itIdx = 0; itIdx < items.length; itIdx++) {
+        var gName = items[itIdx].giftName || "Подарок";
+        var iq = parseIntSafe(items[itIdx].qty) || 1;
+        qTotal += iq;
+        if (!byDay[o.deliveryDate].byGift[gName]) {
+          byDay[o.deliveryDate].byGift[gName] = { qty: 0, notReady: 0 };
+        }
+        byDay[o.deliveryDate].byGift[gName].qty += iq;
+        if (st === "Принят") {
+          byDay[o.deliveryDate].byGift[gName].notReady += iq;
+        }
+        if (o.deliveryDate.indexOf(monthPrefix) === 0) {
+          monthGiftsSeen[gName] = true;
+        }
+      }
+      byDay[o.deliveryDate].count += 1;
+      byDay[o.deliveryDate].qty += qTotal;
+      if (st === "Принят") byDay[o.deliveryDate].notReadyQty += qTotal;
+      if (st !== "Выдан") byDay[o.deliveryDate].pendingQty += qTotal;
+    }
+
+    if (giftsCalLegend) {
+      var legNames = [];
+      for (var lg = 0; lg < catalog.gifts.length; lg++) {
+        legNames.push(catalog.gifts[lg].name);
+      }
+      var mKeys = Object.keys(monthGiftsSeen);
+      for (var mk = 0; mk < mKeys.length; mk++) {
+        if (legNames.indexOf(mKeys[mk]) === -1) legNames.push(mKeys[mk]);
+      }
+      giftsCalLegend.innerHTML =
+        '<div class="gifts-cal-legend-badges">' +
+          legNames.map(function (gn) { return renderGiftBadgeHtml(gn); }).join("") +
+        "</div>" +
+        '<span class="cal-legend-hint">В дне: всего шт. <strong>(в скобках — не готово)</strong></span>';
+    }
+
+    var firstDay = new Date(giftsCalYear, giftsCalMonth, 1).getDay();
+    var offset = firstDay === 0 ? 6 : firstDay - 1;
+    var daysInMonth = new Date(giftsCalYear, giftsCalMonth + 1, 0).getDate();
+    var todayIso = toIsoDate(new Date());
+
+    var html = "";
+    for (var b = 0; b < offset; b++) {
+      html += '<div class="gifts-cal-day empty"></div>';
+    }
+    for (var d = 1; d <= daysInMonth; d++) {
+      var mStr = String(giftsCalMonth + 1);
+      if (mStr.length < 2) mStr = "0" + mStr;
+      var dStr = String(d);
+      if (dStr.length < 2) dStr = "0" + dStr;
+      var iso = giftsCalYear + "-" + mStr + "-" + dStr;
+
+      var info = byDay[iso];
+      var cls = "gifts-cal-day";
+      if (iso === selectedGiftsDay) cls += " selected";
+      if (iso === todayIso) cls += " today";
+
+      var badgesHtml = "";
+      if (info) {
+        var dayGiftKeys = [];
+        for (var cg = 0; cg < catalog.gifts.length; cg++) {
+          var cName = catalog.gifts[cg].name;
+          if (info.byGift[cName]) dayGiftKeys.push(cName);
+        }
+        var rawDayKeys = Object.keys(info.byGift);
+        for (var rk = 0; rk < rawDayKeys.length; rk++) {
+          if (dayGiftKeys.indexOf(rawDayKeys[rk]) === -1) dayGiftKeys.push(rawDayKeys[rk]);
+        }
+
+        var doneCls = info.pendingQty === 0 ? " is-all-done" : "";
+        var pills = "";
+        for (var pk = 0; pk < dayGiftKeys.length; pk++) {
+          var gKey = dayGiftKeys[pk];
+          var gStat = info.byGift[gKey];
+          var gQty = gStat.qty;
+          var gNotReady = gStat.notReady;
+          var gStyle = getGiftVisualStyle(gKey);
+          var pillBg = gStyle.bgColor === "transparent" ? "#f3efe8" : gStyle.bgColor;
+          var pillText = gStyle.textColor || "#2d1e17";
+          var fontCls = " gift-font-" + escapeHtml(gStyle.fontStyle || "default");
+          var parenHtml =
+            gNotReady > 0
+              ? '<span class="cal-not-ready-part">(' + gNotReady + ")</span>"
+              : '<span class="cal-not-ready-zero">(0)</span>';
+          pills +=
+            '<span class="gifts-cal-gift-pill' + doneCls + fontCls + '" ' +
+            'style="background-color: ' + escapeHtml(pillBg) + "; color: " + escapeHtml(pillText) + ';" ' +
+            'title="' + escapeHtml(gKey + ": всего " + gQty + " шт., не готово: " + gNotReady + " шт.") + '">' +
+              "<span>" + gQty + " шт.</span> " + parenHtml +
+            "</span>";
+        }
+        badgesHtml = '<div class="gifts-cal-badges-wrap">' + pills + "</div>";
+      }
+
+      html +=
+        '<button type="button" class="' + cls + '" data-cal-day="' + iso + '">' +
+          '<span class="gifts-cal-num">' + d + "</span>" +
+          badgesHtml +
+        "</button>";
+    }
+    giftsCalGrid.innerHTML = html;
+  }
+
+  function renderGiftsDayList() {
+    var dayOrders = orders.filter(function (o) { return o.deliveryDate === selectedGiftsDay; });
+    var dayTotalQty = 0;
+    var dayNotReadyQty = 0;
+    for (var di = 0; di < dayOrders.length; di++) {
+      var dst = normalizeStatus(dayOrders[di].status);
+      if (dst === "Отменён") continue;
+      var dq = getOrderTotalQty(dayOrders[di]);
+      dayTotalQty += dq;
+      if (dst === "Принят") dayNotReadyQty += dq;
+    }
+    giftsDayTitle.textContent =
+      dayTotalQty > 0
+        ? "Выдачи на " + formatDisplayDate(selectedGiftsDay) + " — " + dayTotalQty + " шт. (не готово: " + dayNotReadyQty + " шт.)"
+        : "Выдачи на " + formatDisplayDate(selectedGiftsDay);
+
+    if (!dayOrders.length) {
+      giftsDayOrdersList.innerHTML = '<div class="muted-text">На эту дату выдач нет.</div>';
+      return;
+    }
+
+    var html = "";
+    for (var i = 0; i < dayOrders.length; i++) {
+      var o = dayOrders[i];
+      var normSt = normalizeStatus(o.status);
+      var items = getOrderItems(o);
+      var giftsBadgesHtml = items
+        .map(function (it) {
+          return renderGiftBadgeHtml(it.giftName) + " <strong>× " + it.qty + " шт.</strong>";
+        })
+        .join(" &nbsp; ");
+
+      html +=
+        '<div class="gifts-day-card" style="background-color: ' + escapeHtml(getStatusColor(normSt)) + ';">' +
+          '<div class="gifts-day-info">' +
+            '<div style="margin-bottom: 3px;">' + giftsBadgesHtml + "</div>" +
+            "<span>Тел: " + escapeHtml(o.phone) + " · " + escapeHtml(o.warehouse) +
+              (o.orderType ? " · Исп.: " + renderExecutorColoredHtml(o.orderType) : "") +
+              " · " + formatMoney(o.total) +
+            "</span>" +
+            (o.comment ? "<span>" + escapeHtml(o.comment) + "</span>" : "") +
+          "</div>" +
+          '<div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">' +
+            '<span class="' + statusBadgeClass(normSt) + '">' + escapeHtml(normSt) + "</span>" +
+            (normSt !== "Выдан" && normSt !== "Отменён"
+              ? '<button type="button" class="row-done-btn" data-day-done="' + escapeHtml(o.id) + '" title="Отметить выданным">✓</button>'
+              : "") +
+          "</div>" +
+        "</div>";
+    }
+    giftsDayOrdersList.innerHTML = html;
+  }
+
+  giftsCalGrid.addEventListener("click", function (e) {
+    var btn = e.target && e.target.closest("[data-cal-day]");
+    if (!btn) return;
+    selectedGiftsDay = btn.getAttribute("data-cal-day");
+    renderGiftsCalendar();
+    renderGiftsDayList();
+  });
+
+  giftsCalPrevBtn.addEventListener("click", function () {
+    giftsCalMonth--;
+    if (giftsCalMonth < 0) { giftsCalMonth = 11; giftsCalYear--; }
+    renderGiftsCalendar();
+  });
+
+  giftsCalNextBtn.addEventListener("click", function () {
+    giftsCalMonth++;
+    if (giftsCalMonth > 11) { giftsCalMonth = 0; giftsCalYear++; }
+    renderGiftsCalendar();
+  });
+
+  giftsDayOrdersList.addEventListener("click", function (e) {
+    var id = e.target && e.target.getAttribute("data-day-done");
+    if (id) updateOrderStatus(id, "Выдан");
+  });
+
+  // ==================== СПРАВОЧНИКИ И ЦВЕТА СТАТУСОВ ====================
+  var editingGiftDraft = null;
+  var editingExecColorDraft = null;
+
+  function openCatalogModalOnTab(tabName) {
+    activeCatalogTab = tabName || activeCatalogTab || "gifts";
+    editingCatalogIndex = null;
+    editingGiftDraft = null;
+    editingExecColorDraft = null;
+    for (var k = 0; k < catalogTabBtns.length; k++) {
+      var btnTab = catalogTabBtns[k].getAttribute("data-cat");
+      catalogTabBtns[k].classList.toggle("active", btnTab === activeCatalogTab);
+    }
+    renderCatalogModalList();
+    catalogModal.classList.remove("hidden");
+  }
+
+  function closeCatalogModal() {
+    editingCatalogIndex = null;
+    editingGiftDraft = null;
+    editingExecColorDraft = null;
+    catalogModal.classList.add("hidden");
+  }
+
+  function refreshGiftLivePreview() {
+    var prevWrap = document.getElementById("catGiftLivePreview");
+    var nameInp = document.getElementById("catInlineNameInput");
+    if (!prevWrap || !editingGiftDraft) return;
+    var previewName = (nameInp && nameInp.value.trim()) || "Пример подарка";
+    prevWrap.innerHTML = renderGiftBadgeHtml(previewName, editingGiftDraft);
+  }
+
+  function refreshExecLivePreview() {
+    var prevWrap = document.getElementById("catExecLivePreview");
+    var nameInp = document.getElementById("catInlineNameInput");
+    if (!prevWrap || !editingExecColorDraft) return;
+    var previewName = (nameInp && nameInp.value.trim()) || "Исполнитель";
+    prevWrap.innerHTML = "Исп.: " + renderExecutorColoredHtml(previewName, editingExecColorDraft);
+  }
+
+  function renderCatalogModalList() {
+    if (activeCatalogTab === "colors") {
+      if (catalogAddRow) catalogAddRow.classList.add("hidden");
+      var colorsHtml = "";
+      for (var s = 0; s < STATUS_LIST.length; s++) {
+        var st = STATUS_LIST[s];
+        var curHex = getStatusColor(st);
+        var swatches = "";
+        for (var p = 0; p < COLOR_PRESETS.length; p++) {
+          var pr = COLOR_PRESETS[p];
+          var selCls = curHex.toLowerCase() === pr.hex.toLowerCase() ? " is-selected" : "";
+          swatches +=
+            '<button type="button" class="color-swatch-btn' + selCls + '" ' +
+            'style="background-color: ' + pr.hex + ';" ' +
+            'title="' + escapeHtml(pr.title) + '" ' +
+            'data-color-status="' + escapeHtml(st) + '" ' +
+            'data-color-hex="' + pr.hex + '"></button>';
+        }
+        colorsHtml +=
+          '<div class="status-color-card" style="background-color: ' + escapeHtml(curHex) + ';">' +
+            '<span class="status-color-label">' + escapeHtml(st) + "</span>" +
+            '<div class="status-color-controls">' +
+              swatches +
+              '<input type="color" class="status-color-picker" data-picker-status="' + escapeHtml(st) + '" value="' + escapeHtml(curHex) + '" title="Выбрать свой цвет">' +
+            "</div>" +
+          "</div>";
+      }
+      colorsHtml +=
+        '<div style="display: flex; justify-content: flex-end; margin-top: 6px;">' +
+          '<button type="button" class="btn-link" data-reset-colors="1">Вернуть цвета по умолчанию</button>' +
+        "</div>";
+      catalogItemsList.innerHTML = colorsHtml;
+      return;
+    }
+
+    if (catalogAddRow) catalogAddRow.classList.remove("hidden");
+    catalogAddPriceInput.classList.toggle("hidden", activeCatalogTab !== "gifts");
+
+    if (activeCatalogTab === "gifts") {
+      catalogAddNameInput.placeholder = "Название подарка";
+    } else if (activeCatalogTab === "types") {
+      catalogAddNameInput.placeholder = "Имя / название исполнителя";
+    } else {
+      catalogAddNameInput.placeholder = "Название склада";
+    }
+
+    var list = catalog[activeCatalogTab] || [];
+    if (!list.length) {
+      catalogItemsList.innerHTML = '<div class="empty-state">Список пуст.</div>';
+      return;
+    }
+
+    var html = "";
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (editingCatalogIndex === i) {
+        if (activeCatalogTab === "gifts") {
+          if (!editingGiftDraft) {
+            editingGiftDraft = getGiftVisualStyle(item.name);
+          }
+          var themeBtnsHtml = "";
+          for (var gt = 0; gt < GIFT_THEMES.length; gt++) {
+            var thm = GIFT_THEMES[gt];
+            var isMatch =
+              editingGiftDraft.bgColor.toLowerCase() === thm.bg.toLowerCase() &&
+              editingGiftDraft.textColor.toLowerCase() === thm.text.toLowerCase();
+            var btnBg = thm.bg === "transparent" ? "#ffffff" : thm.bg;
+            themeBtnsHtml +=
+              '<button type="button" class="gift-theme-btn' + (isMatch ? " is-selected" : "") + '" ' +
+              'style="background-color: ' + btnBg + "; color: " + thm.text + ';" ' +
+              'title="' + escapeHtml(thm.title) + '" ' +
+              'data-gift-theme-bg="' + thm.bg + '" ' +
+              'data-gift-theme-text="' + thm.text + '">' +
+                (thm.bg === "transparent" ? "Без фона" : "Аа") +
+              "</button>";
+          }
+
+          var fontOptsHtml = "";
+          for (var gf = 0; gf < GIFT_FONTS.length; gf++) {
+            var fObj = GIFT_FONTS[gf];
+            var fSel = editingGiftDraft.fontStyle === fObj.id ? " selected" : "";
+            fontOptsHtml +=
+              '<option value="' + escapeHtml(fObj.id) + '"' + fSel + ">" + escapeHtml(fObj.label) + "</option>";
+          }
+
+          var bgPickerVal = editingGiftDraft.bgColor === "transparent" ? "#ffffff" : editingGiftDraft.bgColor;
+
+          html +=
+            '<div class="crud-item crud-item-editing">' +
+              '<div class="gift-edit-panel">' +
+                '<div class="gift-edit-preview-row">' +
+                  '<span class="muted-text" style="font-size: 12px;">Предпросмотр:</span>' +
+                  '<div id="catGiftLivePreview">' + renderGiftBadgeHtml(item.name, editingGiftDraft) + "</div>" +
+                "</div>" +
+                '<div class="gift-edit-top">' +
+                  '<input type="text" class="ui-input" id="catInlineNameInput" style="flex: 1; min-width: 170px; height: 36px;" value="' + escapeHtml(item.name) + '">' +
+                  '<input type="number" class="ui-input" id="catInlinePriceInput" value="' + parseIntSafe(item.price) + '" style="width: 115px; height: 36px;" placeholder="Цена ₸">' +
+                "</div>" +
+                '<div class="gift-theme-swatches">' + themeBtnsHtml + "</div>" +
+                '<div class="gift-style-controls">' +
+                  '<label class="gift-style-field">Заливка <input type="color" class="status-color-picker" id="catInlineBgInput" value="' + escapeHtml(bgPickerVal) + '"></label>' +
+                  '<label class="gift-style-field">Цвет шрифта <input type="color" class="status-color-picker" id="catInlineTextInput" value="' + escapeHtml(editingGiftDraft.textColor || "#1e3a8a") + '"></label>' +
+                  '<label class="gift-style-field">Шрифт <select id="catInlineFontSelect" class="ui-select gift-font-select">' + fontOptsHtml + "</select></label>" +
+                "</div>" +
+                '<div class="crud-btns" style="justify-content: flex-end;">' +
+                  '<button type="button" class="crud-btn" style="background: var(--brand-green-dark); color: #fff; border-color: var(--brand-green-dark);" data-cat-save="' + i + '">Сохранить</button>' +
+                  '<button type="button" class="crud-btn" data-cat-cancel="1">Отмена</button>' +
+                "</div>" +
+              "</div>" +
+            "</div>";
+        } else if (activeCatalogTab === "types") {
+          if (!editingExecColorDraft) {
+            editingExecColorDraft = getExecutorTextColor(item);
+          }
+          var execSwatchesHtml = "";
+          for (var ec = 0; ec < EXECUTOR_TEXT_COLORS.length; ec++) {
+            var ecObj = EXECUTOR_TEXT_COLORS[ec];
+            var ecMatch = editingExecColorDraft.toLowerCase() === ecObj.hex.toLowerCase();
+            execSwatchesHtml +=
+              '<button type="button" class="gift-theme-btn' + (ecMatch ? " is-selected" : "") + '" ' +
+              'style="background-color: #ffffff; color: ' + ecObj.hex + ';" ' +
+              'title="' + escapeHtml(ecObj.title) + '" ' +
+              'data-exec-color="' + ecObj.hex + '">Аа</button>';
+          }
+          html +=
+            '<div class="crud-item crud-item-editing">' +
+              '<div class="gift-edit-panel">' +
+                '<div class="gift-edit-preview-row">' +
+                  '<span class="muted-text" style="font-size: 12px;">Предпросмотр:</span>' +
+                  '<div id="catExecLivePreview">Исп.: ' + renderExecutorColoredHtml(item, editingExecColorDraft) + "</div>" +
+                "</div>" +
+                '<div class="gift-edit-top">' +
+                  '<input type="text" class="ui-input" id="catInlineNameInput" style="flex: 1; min-width: 180px; height: 36px;" value="' + escapeHtml(item) + '">' +
+                "</div>" +
+                '<div class="gift-theme-swatches">' + execSwatchesHtml + "</div>" +
+                '<div class="gift-style-controls">' +
+                  '<label class="gift-style-field">Цвет шрифта <input type="color" class="status-color-picker" id="catInlineExecColorInput" value="' + escapeHtml(editingExecColorDraft) + '"></label>' +
+                "</div>" +
+                '<div class="crud-btns" style="justify-content: flex-end;">' +
+                  '<button type="button" class="crud-btn" style="background: var(--brand-green-dark); color: #fff; border-color: var(--brand-green-dark);" data-cat-save="' + i + '">Сохранить</button>' +
+                  '<button type="button" class="crud-btn" data-cat-cancel="1">Отмена</button>' +
+                "</div>" +
+              "</div>" +
+            "</div>";
+        } else {
+          html +=
+            '<div class="crud-item crud-item-editing">' +
+              '<div class="crud-edit-fields">' +
+                '<input type="text" class="ui-input" id="catInlineNameInput" value="' + escapeHtml(item) + '">' +
+              "</div>" +
+              '<div class="crud-btns">' +
+                '<button type="button" class="crud-btn" style="background: var(--brand-green-dark); color: #fff; border-color: var(--brand-green-dark);" data-cat-save="' + i + '">Сохранить</button>' +
+                '<button type="button" class="crud-btn" data-cat-cancel="1">Отмена</button>' +
+              "</div>" +
+            "</div>";
+        }
+      } else {
+        var label = "";
+        if (activeCatalogTab === "gifts") {
+          label = renderGiftBadgeHtml(item.name) + ' <span class="muted-text" style="font-weight: 600; margin-left: 6px;">' + formatMoney(item.price) + "</span>";
+        } else if (activeCatalogTab === "types") {
+          label = renderExecutorColoredHtml(item);
+        } else {
+          label = escapeHtml(item);
+        }
+
+        var editLabel = (activeCatalogTab === "gifts" || activeCatalogTab === "types") ? "Цвет / Изм." : "Изменить";
+
+        html +=
+          '<div class="crud-item">' +
+            '<span class="crud-name">' + label + "</span>" +
+            '<div class="crud-btns">' +
+              '<button type="button" class="crud-btn" data-cat-edit="' + i + '">' + editLabel + "</button>" +
+              '<button type="button" class="crud-btn crud-btn-del" data-cat-del="' + i + '">Удалить</button>' +
+            "</div>" +
+          "</div>";
+      }
+    }
+    catalogItemsList.innerHTML = html;
+
+    if (editingCatalogIndex !== null && activeCatalogTab !== "gifts") {
+      var focusInp = document.getElementById("catInlineNameInput");
+      if (focusInp) {
+        focusInp.focus();
+        focusInp.select();
+      }
+    }
+  }
+
+  function addCatalogItem() {
+    if (activeCatalogTab === "colors") return;
+    var name = (catalogAddNameInput.value || "").trim();
+    if (!name) {
+      catalogAddNameInput.focus();
+      return;
+    }
+
+    if (activeCatalogTab === "gifts") {
+      for (var g = 0; g < catalog.gifts.length; g++) {
+        if (catalog.gifts[g].name.toLowerCase() === name.toLowerCase()) {
+          alert("Подарок с таким названием уже есть.");
+          return;
+        }
+      }
+      var price = Math.max(0, parseIntSafe(catalogAddPriceInput.value));
+      var autoTheme = GIFT_THEMES[catalog.gifts.length % 6];
+      catalog.gifts.push({
+        name: name,
+        price: price,
+        bgColor: autoTheme.bg,
+        textColor: autoTheme.text,
+        fontStyle: "default"
+      });
+    } else {
+      var arr = catalog[activeCatalogTab];
+      if (arr.indexOf(name) !== -1) {
+        alert("Такое значение уже есть в списке.");
+        return;
+      }
+      arr.push(name);
+    }
+
+    catalogAddNameInput.value = "";
+    catalogAddPriceInput.value = "";
+    editingCatalogIndex = null;
+    editingGiftDraft = null;
+    saveCatalog();
+    populateOrderDropdowns();
+    renderCatalogModalList();
+    renderGiftsDashboard();
+    syncCatalogToCloud();
+  }
+
+  function saveInlineCatalogEdit(idx) {
+    var nameInp = document.getElementById("catInlineNameInput");
+    if (!nameInp) return;
+    var newName = (nameInp.value || "").trim();
+    if (!newName) {
+      alert("Название не может быть пустым.");
+      nameInp.focus();
+      return;
+    }
+
+    var modifiedOrders = [];
+
+    if (activeCatalogTab === "gifts") {
+      var priceInp = document.getElementById("catInlinePriceInput");
+      var newPrice = Math.max(0, parseIntSafe(priceInp ? priceInp.value : 0));
+      var oldGiftName = catalog.gifts[idx].name;
+
+      for (var g = 0; g < catalog.gifts.length; g++) {
+        if (g !== idx && catalog.gifts[g].name.toLowerCase() === newName.toLowerCase()) {
+          alert("Подарок с таким названием уже существует.");
+          return;
+        }
+      }
+
+      var styleToSave = editingGiftDraft || getGiftVisualStyle(oldGiftName);
+      catalog.gifts[idx] = {
+        name: newName,
+        price: newPrice,
+        bgColor: styleToSave.bgColor,
+        textColor: styleToSave.textColor,
+        fontStyle: styleToSave.fontStyle || "default"
+      };
+
+      if (oldGiftName !== newName) {
+        if (catalog.stock && catalog.stock[oldGiftName] !== undefined) {
+          catalog.stock[newName] = catalog.stock[oldGiftName];
+          delete catalog.stock[oldGiftName];
+        }
+        for (var oi = 0; oi < orders.length; oi++) {
+          var o = orders[oi];
+          var items = getOrderItems(o);
+          var touched = false;
+          for (var ii = 0; ii < items.length; ii++) {
+            if (items[ii].giftName === oldGiftName) {
+              items[ii].giftName = newName;
+              touched = true;
+            }
+          }
+          if (touched) {
+            o.items = items;
+            o.giftName = items.length > 1 ? getOrderGiftsSummaryText(o) : items[0].giftName;
+            modifiedOrders.push(o);
+          }
+        }
+      }
+    } else {
+      var arr = catalog[activeCatalogTab];
+      var oldVal = arr[idx];
+      for (var k = 0; k < arr.length; k++) {
+        if (k !== idx && arr[k].toLowerCase() === newName.toLowerCase()) {
+          alert("Такое название уже есть в списке.");
+          return;
+        }
+      }
+      arr[idx] = newName;
+
+      if (activeCatalogTab === "types") {
+        if (!catalog.executorColors) catalog.executorColors = {};
+        if (oldVal !== newName && catalog.executorColors[oldVal]) {
+          delete catalog.executorColors[oldVal];
+        }
+        catalog.executorColors[newName] = editingExecColorDraft || getExecutorTextColor(oldVal);
+      }
+
+      if (oldVal !== newName) {
+        for (var j = 0; j < orders.length; j++) {
+          if (activeCatalogTab === "types" && orders[j].orderType === oldVal) {
+            orders[j].orderType = newName;
+            modifiedOrders.push(orders[j]);
+          } else if (activeCatalogTab === "warehouses" && orders[j].warehouse === oldVal) {
+            orders[j].warehouse = newName;
+            modifiedOrders.push(orders[j]);
+          }
+        }
+      }
+    }
+
+    editingCatalogIndex = null;
+    editingGiftDraft = null;
+    saveCatalog();
+    syncCatalogToCloud();
+
+    if (modifiedOrders.length > 0) {
+      saveOrders();
+      for (var m = 0; m < modifiedOrders.length; m++) {
+        cloudFetch("gift_orders", "POST", mapOrderToCloud(modifiedOrders[m])).catch(function () {});
+      }
+    }
+
+    populateOrderDropdowns();
+    renderCatalogModalList();
+    renderOrdersTable();
+    renderGiftsDashboard();
+  }
+
+  openCatalogBtn.addEventListener("click", function () {
+    openCatalogModalOnTab(activeCatalogTab);
+  });
+  if (openGiftsCatalogBtn) {
+    openGiftsCatalogBtn.addEventListener("click", function () {
+      openCatalogModalOnTab("gifts");
+    });
+  }
+  if (openExecutorsCatalogBtn) {
+    openExecutorsCatalogBtn.addEventListener("click", function () {
+      openCatalogModalOnTab("types");
+    });
+  }
+  if (openWarehousesCatalogBtn) {
+    openWarehousesCatalogBtn.addEventListener("click", function () {
+      openCatalogModalOnTab("warehouses");
+    });
+  }
+  if (openColorsCatalogBtn) {
+    openColorsCatalogBtn.addEventListener("click", function () {
+      openCatalogModalOnTab("colors");
+    });
+  }
+  if (toolbarStatusColorsBtn) {
+    toolbarStatusColorsBtn.addEventListener("click", function () {
+      openCatalogModalOnTab("colors");
+    });
+  }
+
+  catalogCloseBtn.addEventListener("click", closeCatalogModal);
+
+  catalogModal.addEventListener("click", function (e) {
+    if (e.target === catalogModal) closeCatalogModal();
+  });
+
+  for (var ct = 0; ct < catalogTabBtns.length; ct++) {
+    catalogTabBtns[ct].addEventListener("click", function () {
+      openCatalogModalOnTab(this.getAttribute("data-cat"));
+    });
+  }
+
+  catalogAddBtn.addEventListener("click", addCatalogItem);
+
+  catalogAddNameInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addCatalogItem();
+    }
+  });
+  catalogAddPriceInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addCatalogItem();
+    }
+  });
+
+  catalogItemsList.addEventListener("click", function (e) {
+    var t = e.target;
+    if (!t) return;
+
+    // Пресеты цветов статуса
+    var colorSt = t.getAttribute("data-color-status");
+    var colorHex = t.getAttribute("data-color-hex");
+    if (colorSt && colorHex) {
+      if (!catalog.statusColors) catalog.statusColors = {};
+      catalog.statusColors[colorSt] = colorHex;
+      saveCatalog();
+      renderCatalogModalList();
+      renderOrdersTable();
+      renderGiftsDashboard();
+      syncCatalogToCloud();
+      return;
+    }
+
+    if (t.getAttribute("data-reset-colors")) {
+      catalog.statusColors = JSON.parse(JSON.stringify(DEFAULT_STATUS_COLORS));
+      saveCatalog();
+      renderCatalogModalList();
+      renderOrdersTable();
+      renderGiftsDashboard();
+      syncCatalogToCloud();
+      return;
+    }
+
+    var editIdx = t.getAttribute("data-cat-edit");
+    if (editIdx !== null && editIdx !== undefined) {
+      editingCatalogIndex = parseInt(editIdx, 10);
+      editingGiftDraft = null;
+      editingExecColorDraft = null;
+      renderCatalogModalList();
+      return;
+    }
+
+    var execClr = t.getAttribute("data-exec-color");
+    if (execClr && editingCatalogIndex !== null && activeCatalogTab === "types") {
+      editingExecColorDraft = execClr;
+      var execColorInp = document.getElementById("catInlineExecColorInput");
+      if (execColorInp) execColorInp.value = execClr;
+      var exBtns = catalogItemsList.querySelectorAll(".gift-theme-btn");
+      for (var eb = 0; eb < exBtns.length; eb++) {
+        exBtns[eb].classList.toggle("is-selected", exBtns[eb] === t);
+      }
+      refreshExecLivePreview();
+      return;
+    }
+
+    var giftThemeBg = t.getAttribute("data-gift-theme-bg");
+    var giftThemeText = t.getAttribute("data-gift-theme-text");
+    if (giftThemeBg && giftThemeText && editingGiftDraft) {
+      editingGiftDraft.bgColor = giftThemeBg;
+      editingGiftDraft.textColor = giftThemeText;
+      var bgInp = document.getElementById("catInlineBgInput");
+      var txtInp = document.getElementById("catInlineTextInput");
+      if (bgInp && giftThemeBg !== "transparent") bgInp.value = giftThemeBg;
+      if (txtInp) txtInp.value = giftThemeText;
+      var swBtns = catalogItemsList.querySelectorAll(".gift-theme-btn");
+      for (var sb = 0; sb < swBtns.length; sb++) {
+        swBtns[sb].classList.toggle("is-selected", swBtns[sb] === t);
+      }
+      refreshGiftLivePreview();
+      return;
+    }
+
+    if (t.getAttribute("data-cat-cancel")) {
+      editingCatalogIndex = null;
+      editingGiftDraft = null;
+      editingExecColorDraft = null;
+      renderCatalogModalList();
+      return;
+    }
+
+    var saveIdx = t.getAttribute("data-cat-save");
+    if (saveIdx !== null && saveIdx !== undefined) {
+      saveInlineCatalogEdit(parseInt(saveIdx, 10));
+      return;
+    }
+
+    var idxStr = t.getAttribute("data-cat-del");
+    if (idxStr !== null && idxStr !== undefined) {
+      var idx = parseInt(idxStr, 10);
+      var arr = catalog[activeCatalogTab];
+      if (arr.length <= 1) {
+        alert("Должен остаться хотя бы один элемент.");
+        return;
+      }
+      var itemLabel = activeCatalogTab === "gifts" ? arr[idx].name : arr[idx];
+      if (!confirm("Удалить «" + itemLabel + "» из справочника?")) return;
+      if (activeCatalogTab === "types" && catalog.executorColors && catalog.executorColors[itemLabel]) {
+        delete catalog.executorColors[itemLabel];
+      }
+      arr.splice(idx, 1);
+      editingCatalogIndex = null;
+      editingGiftDraft = null;
+      editingExecColorDraft = null;
+      saveCatalog();
+      populateOrderDropdowns();
+      renderCatalogModalList();
+      renderGiftsDashboard();
+      syncCatalogToCloud();
+    }
+  });
+
+  catalogItemsList.addEventListener("input", function (e) {
+    var t = e.target;
+    if (!t) return;
+    var pickerSt = t.getAttribute("data-picker-status");
+    if (pickerSt) {
+      if (!catalog.statusColors) catalog.statusColors = {};
+      catalog.statusColors[pickerSt] = t.value;
+      var card = t.closest(".status-color-card");
+      if (card) card.style.backgroundColor = t.value;
+      saveCatalog();
+      renderOrdersTable();
+      renderGiftsDashboard();
+      return;
+    }
+
+    if (editingGiftDraft) {
+      if (t.id === "catInlineBgInput") {
+        editingGiftDraft.bgColor = t.value;
+        refreshGiftLivePreview();
+      } else if (t.id === "catInlineTextInput") {
+        editingGiftDraft.textColor = t.value;
+        refreshGiftLivePreview();
+      } else if (t.id === "catInlineNameInput") {
+        refreshGiftLivePreview();
+      }
+    }
+
+    if (editingExecColorDraft) {
+      if (t.id === "catInlineExecColorInput") {
+        editingExecColorDraft = t.value;
+        refreshExecLivePreview();
+      } else if (t.id === "catInlineNameInput") {
+        refreshExecLivePreview();
+      }
+    }
+  });
+
+  catalogItemsList.addEventListener("change", function (e) {
+    var t = e.target;
+    if (!t) return;
+    if (t.getAttribute("data-picker-status")) {
+      syncCatalogToCloud();
+      return;
+    }
+    if (editingGiftDraft && t.id === "catInlineFontSelect") {
+      editingGiftDraft.fontStyle = t.value;
+      refreshGiftLivePreview();
+    }
+  });
+
+  catalogItemsList.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && editingCatalogIndex !== null) {
+      e.preventDefault();
+      saveInlineCatalogEdit(editingCatalogIndex);
+    } else if (e.key === "Escape" && editingCatalogIndex !== null) {
+      editingCatalogIndex = null;
+      editingGiftDraft = null;
+      renderCatalogModalList();
+    }
+  });
+
+  // Обновление вкладок при переключении
+  var navBtns = document.querySelectorAll(".tab-btn");
+  for (var nb = 0; nb < navBtns.length; nb++) {
+    navBtns[nb].addEventListener("click", function () {
+      var t = this.getAttribute("data-tab");
+      if (t === "orders") {
+        renderOrdersTable();
+      } else if (t === "gifts") {
+        renderGiftsDashboard();
+      }
+    });
+  }
+
+  // Инициализация модуля заказов
+  populateOrderDropdowns();
+  resetOrderForm();
+  renderOrdersTable();
+  renderGiftsDashboard();
+  if (window.KASSA_AUTH && window.KASSA_AUTH.whenAuthenticated) {
+    window.KASSA_AUTH.whenAuthenticated(function () {
+      syncOrdersFromCloud();
+    });
+  } else {
+    syncOrdersFromCloud();
+  }
+})();

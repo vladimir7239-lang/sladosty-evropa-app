@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Sladosty Evropa">
+  <title>Sladosty Evropa — Касса</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="logo.jpg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
+  <div id="authGate" class="auth-gate">
+    <div class="auth-card">
+      <div class="brand-ribbon" style="border-radius: 18px 18px 0 0; margin: -24px -24px 20px;"></div>
+      <div class="auth-brand">
+        <img src="logo.jpg" alt="Sladosty Evropa" class="auth-logo">
+        <div>
+          <h1 class="auth-title">Sladosty Evropa</h1>
+          <p class="auth-subtitle">Защищённый вход в кассу и заказы</p>
+        </div>
+      </div>
+
+      <form id="authLoginForm" autocomplete="on">
+        <div class="field-group" style="margin-bottom: 12px;">
+          <label for="authLoginInput">Логин или Email</label>
+          <input
+            type="text"
+            id="authLoginInput"
+            class="ui-input"
+            autocomplete="username"
+            autocapitalize="none"
+            autocorrect="off"
+            placeholder="Например: sladosty"
+            required
+          >
+        </div>
+
+        <div class="field-group" style="margin-bottom: 14px;">
+          <div class="line-label-row" style="margin-bottom: 5px;">
+            <label for="authPasswordInput" style="margin-bottom: 0;">Пароль</label>
+            <button type="button" id="authTogglePassBtn" class="btn-link">Показать</button>
+          </div>
+          <input
+            type="password"
+            id="authPasswordInput"
+            class="ui-input"
+            autocomplete="current-password"
+            placeholder="Введите пароль"
+            required
+          >
+        </div>
+
+        <div id="authErrorText" class="auth-error hidden"></div>
+
+        <button type="submit" id="authSubmitBtn" class="btn btn-primary" style="width: 100%; height: 46px; font-size: 15px;">
+          Войти в систему
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="app-shell is-locked">
+    <div class="brand-ribbon"></div>
+    <!-- Компактная верхняя панель в одну строку -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <img src="logo.jpg" alt="Sladosty Evropa" class="brand-logo">
+        <div class="brand-text">
+          <h1 class="brand-title">Sladosty Evropa</h1>
+          <span class="brand-subtitle" id="headerDateText">25.11.2026</span>
+        </div>
+      </div>
+
+      <nav class="tab-nav" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="entry" role="tab" aria-selected="true">Смена</button>
+        <button type="button" class="tab-btn" data-tab="journal" role="tab" aria-selected="false">Журнал</button>
+        <button type="button" class="tab-btn" data-tab="orders" role="tab" aria-selected="false">Заказы</button>
+        <button type="button" class="tab-btn" data-tab="gifts" role="tab" aria-selected="false">Подарки</button>
+        <button type="button" class="tab-btn" data-tab="settings" role="tab" aria-selected="false">Настройки</button>
+      </nav>
+
+      <div class="topbar-right">
+        <button type="button" class="btn-refresh" id="refreshPageBtn" title="Обновить страницу и данные">↻ Обновить</button>
+        <span class="sync-pill" id="syncStatusBadge" title="Статус синхронизации">Локально</span>
+        <div class="topbar-balance">
+          <span class="balance-dot"></span>
+          <span class="balance-label">В кассе:</span>
+          <strong class="balance-value" id="openingBalanceBadge">0 ₸</strong>
+        </div>
+        <button type="button" class="btn-refresh" id="logoutBtn" title="Выйти из учётной записи">Выйти</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- ВКЛАДКА 1: СМЕНА -->
+      <section id="tab-entry" class="tab-panel active">
+        <div class="entry-layout">
+          <!-- Левая часть: форма ввода -->
+          <form id="shiftForm" class="sheet entry-form" autocomplete="off">
+            <!-- Мета смены: дата и сотрудники -->
+            <div class="meta-bar">
+              <div class="field-group">
+                <label for="entryDateInput">Дата смены</label>
+                <div class="input-row">
+                  <div class="input-icon-wrap">
+                    <svg class="input-lead-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <rect x="3" y="4.5" width="14" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.6"/>
+                      <path d="M3 8.5H17M6.5 2.5V5M13.5 2.5V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                    </svg>
+                    <input type="text" id="entryDateInput" class="ui-input has-lead-icon calendar-trigger" data-label="Дата смены" readonly placeholder="Выберите дату">
+                  </div>
+                  <button type="button" id="todayDateBtn" class="btn-ghost" title="Поставить сегодня">Сегодня</button>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label for="entryCashierSelect">Кто на смене</label>
+                <div class="input-row cashier-row">
+                  <select id="entryCashierSelect" class="ui-select"></select>
+                  <select id="entryPartnerSelect" class="ui-select" title="Напарник (если вдвоём)"></select>
+                  <button type="button" id="manageCashiersBtn" class="btn-ghost" title="Редактировать список сотрудников">Изм.</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="duplicateDateAlert" class="inline-alert hidden">
+              <span id="duplicateDateText">За эту дату уже есть запись.</span>
+              <button type="button" id="editExistingDateBtn" class="btn-chip">Открыть</button>
+            </div>
+
+            <!-- СЕКЦИЯ 1: ВЫРУЧКА -->
+            <div class="section-block">
+              <div class="section-head">
+                <span class="section-title">
+                  <svg class="section-icon icon-green" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <rect x="2.5" y="5" width="15" height="10" rx="2" stroke="currentColor" stroke-width="1.7"/>
+                    <circle cx="10" cy="10" r="2.3" stroke="currentColor" stroke-width="1.7"/>
+                  </svg>
+                  Приход (выручка)
+                </span>
+              </div>
+
+              <!-- Наличные и Перевод: логическая сетка -->
+              <div class="field-line">
+                <div class="line-label-row">
+                  <label for="cashInput">Наличные в кассу</label>
+                  <span class="live-tag live-tag-cash hidden" id="cashPreview">0 ₸</span>
+                </div>
+                <div class="currency-field">
+                  <input
+                    type="text"
+                    id="cashInput"
+                    class="ui-input ui-input-amount has-currency numpad-trigger"
+                    data-label="Наличные"
+                    readonly
+                    placeholder="0"
+                  >
+                  <span class="currency-suffix">₸</span>
+                </div>
+              </div>
+
+              <!-- Безналичные (терминалы) -->
+              <div class="field-line">
+                <div class="line-label-row">
+                  <label>Безналичные (терминалы)</label>
+                  <div class="line-right">
+                    <span class="live-tag" id="cardTotalPreview">Итого: 0 ₸</span>
+                    <button type="button" id="manageTerminalsBtn" class="btn-link">Настроить</button>
+                  </div>
+                </div>
+                <div id="terminalsInputsContainer" class="terminals-grid"></div>
+              </div>
+
+              <!-- Перевод / Перечисление (множественные строки с плюсиком) -->
+              <div class="field-line">
+                <div class="line-label-row">
+                  <label>Перевод / Перечисление</label>
+                  <div class="line-right">
+                    <span class="live-tag" id="transferTotalPreview">Итого: 0 ₸</span>
+                    <button type="button" id="addTransferRowBtn" class="btn-chip">+ Добавить</button>
+                  </div>
+                </div>
+                <div id="transfersListContainer" class="multi-row-list"></div>
+              </div>
+            </div>
+
+            <!-- СЕКЦИЯ 2: ЗП И РАСХОДЫ -->
+            <div class="section-block section-block-expense">
+              <div class="section-head">
+                <span class="section-title">
+                  <svg class="section-icon icon-caramel" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <path d="M10 3.5V16.5M6.5 6.5H12C13.38 6.5 14.5 7.5 14.5 8.75C14.5 10 13.38 11 12 11H6.5M6.5 13.5H13" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                  </svg>
+                  Выплаты и расходы
+                </span>
+                <button type="button" id="editSalaryFormulaBtn" class="btn-link">Формула ЗП</button>
+              </div>
+
+              <!-- ЗП -->
+              <div class="salary-card">
+                <div class="salary-top-row">
+                  <div>
+                    <label class="salary-title" for="salaryCashInput">Зарплата за смену</label>
+                    <span id="salaryCalcLabel" class="calc-hint">Расчёт: 0 ₸</span>
+                  </div>
+                  <div class="salary-top-actions">
+                    <span class="live-tag live-tag-warn" id="salaryPreview">0 ₸</span>
+                    <button type="button" id="applyCalcSalaryBtn" class="btn-chip btn-chip-amber">Забрала (0 ₸)</button>
+                  </div>
+                </div>
+                <div id="salaryDiffBanner" class="salary-diff-banner hidden"></div>
+
+                <div id="salaryInputsSingle" class="terminals-grid">
+                  <div class="terminal-field">
+                    <label for="salaryCashInput">Наличными (из кассы)</label>
+                    <div class="currency-field">
+                      <input
+                        type="text"
+                        id="salaryCashInput"
+                        class="ui-input ui-input-amount has-currency numpad-trigger"
+                        data-label="ЗП наличными (из кассы)"
+                        readonly
+                        placeholder="0"
+                      >
+                      <span class="currency-suffix">₸</span>
+                    </div>
+                  </div>
+                  <div class="terminal-field">
+                    <label for="salaryTransferInput">Переводом (не из кассы)</label>
+                    <div class="currency-field">
+                      <input
+                        type="text"
+                        id="salaryTransferInput"
+                        class="ui-input ui-input-amount has-currency numpad-trigger"
+                        data-label="ЗП переводом (не из кассы)"
+                        readonly
+                        placeholder="0"
+                      >
+                      <span class="currency-suffix">₸</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div id="salaryInputsPair" class="salary-pair-rows hidden">
+                  <div class="salary-person-row">
+                    <span class="salary-person-name" id="salaryLabel1">Сотрудник 1</span>
+                    <div class="terminals-grid">
+                      <div class="terminal-field">
+                        <label for="salary1CashInput">Наличными</label>
+                        <div class="currency-field">
+                          <input
+                            type="text"
+                            id="salary1CashInput"
+                            class="ui-input ui-input-amount has-currency numpad-trigger"
+                            data-label="ЗП наличными (1-й)"
+                            readonly
+                            placeholder="0"
+                          >
+                          <span class="currency-suffix">₸</span>
+                        </div>
+                      </div>
+                      <div class="terminal-field">
+                        <label for="salary1TransferInput">Переводом</label>
+                        <div class="currency-field">
+                          <input
+                            type="text"
+                            id="salary1TransferInput"
+                            class="ui-input ui-input-amount has-currency numpad-trigger"
+                            data-label="ЗП переводом (1-й)"
+                            readonly
+                            placeholder="0"
+                          >
+                          <span class="currency-suffix">₸</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="salary-person-row">
+                    <span class="salary-person-name" id="salaryLabel2">Сотрудник 2</span>
+                    <div class="terminals-grid">
+                      <div class="terminal-field">
+                        <label for="salary2CashInput">Наличными</label>
+                        <div class="currency-field">
+                          <input
+                            type="text"
+                            id="salary2CashInput"
+                            class="ui-input ui-input-amount has-currency numpad-trigger"
+                            data-label="ЗП наличными (2-й)"
+                            readonly
+                            placeholder="0"
+                          >
+                          <span class="currency-suffix">₸</span>
+                        </div>
+                      </div>
+                      <div class="terminal-field">
+                        <label for="salary2TransferInput">Переводом</label>
+                        <div class="currency-field">
+                          <input
+                            type="text"
+                            id="salary2TransferInput"
+                            class="ui-input ui-input-amount has-currency numpad-trigger"
+                            data-label="ЗП переводом (2-й)"
+                            readonly
+                            placeholder="0"
+                          >
+                          <span class="currency-suffix">₸</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Доп. расходы (множественные строки с плюсиком) и общий комментарий -->
+              <div class="field-line" style="margin-top: 12px;">
+                <div class="line-label-row">
+                  <label>Доп. расходы</label>
+                  <div class="line-right">
+                    <span class="live-tag live-tag-warn" id="expenseTotalPreview">Итого: 0 ₸</span>
+                    <button type="button" id="addExpenseRowBtn" class="btn-chip">+ Добавить</button>
+                  </div>
+                </div>
+                <div id="expensesListContainer" class="multi-row-list"></div>
+              </div>
+
+              <div class="field-group" style="margin-top: 10px;">
+                <div class="line-label-row">
+                  <label for="commentInput">Общий комментарий к смене</label>
+                </div>
+                <input type="text" id="commentInput" class="ui-input" placeholder="Заметка по смене (необязательно)">
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="button" id="cancelEditBtn" class="btn btn-secondary hidden">Отмена</button>
+              <button type="button" id="resetFormBtn" class="btn btn-secondary">Очистить</button>
+              <button type="submit" id="submitEntryBtn" class="btn btn-primary">Сохранить смену</button>
+            </div>
+          </form>
+
+          <!-- Правая часть: кассовый чек-сводка -->
+          <aside class="sheet summary-panel">
+            <div class="summary-head">
+              <span class="section-title">Сводка смены</span>
+              <span class="summary-badge">Авторасчёт</span>
+            </div>
+
+            <div class="hero-metric hero-balance">
+              <span class="hero-label">Остаток в кассе на конец дня</span>
+              <strong class="hero-value" id="calcEndBalanceValue">0 ₸</strong>
+              <span class="hero-sub" id="calcBalanceFormula">0 + 0 − 0 − 0</span>
+            </div>
+
+            <div class="hero-metric hero-revenue">
+              <span class="hero-label">Итого выручка за день</span>
+              <strong class="hero-value" id="calcTotalValue">0 ₸</strong>
+              <span class="hero-sub">Наличные + Безналичные + Перевод / Перечисление</span>
+            </div>
+
+            <div class="receipt-box">
+              <div class="breakdown-item">
+                <span class="dot-label"><i class="dot dot-muted"></i>На начало дня</span>
+                <strong id="sumPrevBalance">0 ₸</strong>
+              </div>
+              <div class="breakdown-item">
+                <span class="dot-label"><i class="dot dot-green"></i>Наличные</span>
+                <strong id="sumCash">0 ₸</strong>
+              </div>
+              <div class="breakdown-item">
+                <span class="dot-label"><i class="dot dot-sky"></i>Безналичные</span>
+                <strong id="sumCard">0 ₸</strong>
+              </div>
+              <div class="breakdown-item">
+                <span class="dot-label"><i class="dot dot-sky"></i>Перевод / Перечисл.</span>
+                <strong id="sumTransfer">0 ₸</strong>
+              </div>
+              <div class="breakdown-divider"></div>
+              <div class="breakdown-item is-deduction">
+                <span class="dot-label"><i class="dot dot-caramel"></i>Зарплата</span>
+                <strong id="sumSalary">0 ₸</strong>
+              </div>
+              <div class="breakdown-item hidden" id="sumSalaryDiffRow">
+                <span class="dot-label" id="sumSalaryDiffLabel">Разница по ЗП</span>
+                <strong id="sumSalaryDiffValue">0 ₸</strong>
+              </div>
+              <div class="breakdown-item is-deduction">
+                <span class="dot-label"><i class="dot dot-caramel"></i>Доп. расходы</span>
+                <strong id="sumExpense">0 ₸</strong>
+              </div>
+            </div>
+
+            <div class="save-toast hidden" id="saveToast">
+              Смена сохранена
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ВКЛАДКА 2: ЖУРНАЛ -->
+      <section id="tab-journal" class="tab-panel">
+        <div class="sheet journal-sheet">
+          <!-- Компактная строка фильтров и действий -->
+          <div class="journal-toolbar">
+            <div class="journal-filters">
+              <input type="text" id="filterFromDate" class="ui-input compact-date calendar-trigger" data-label="С даты" readonly placeholder="С даты">
+              <span class="date-dash">—</span>
+              <input type="text" id="filterToDate" class="ui-input compact-date calendar-trigger" data-label="По дату" readonly placeholder="По дату">
+              <button type="button" id="resetDateFilterBtn" class="btn-ghost">Все даты</button>
+              <select id="filterCashierSelect" class="ui-select compact-select" aria-label="Фильтр по сотруднику"></select>
+            </div>
+
+            <div class="journal-actions">
+              <button type="button" id="exportCsvBtn" class="btn-ghost">CSV (Excel)</button>
+              <button type="button" id="printBtn" class="btn-ghost">Печать</button>
+            </div>
+          </div>
+
+          <!-- Компактная полоса итогов -->
+          <div class="kpi-strip">
+            <div class="kpi-pill kpi-pill-primary">
+              <span>Выручка</span>
+              <strong id="kpiTotal">0 ₸</strong>
+            </div>
+            <div class="kpi-pill kpi-pill-green">
+              <span>Наличные</span>
+              <strong id="kpiCash">0 ₸</strong>
+            </div>
+            <div class="kpi-pill">
+              <span>Безнал</span>
+              <strong id="kpiCard">0 ₸</strong>
+            </div>
+            <div class="kpi-pill">
+              <span>Перевод / Перечисл.</span>
+              <strong id="kpiTransfer">0 ₸</strong>
+            </div>
+            <div class="kpi-pill kpi-pill-warn">
+              <span>ЗП</span>
+              <strong id="kpiSalary">0 ₸</strong>
+              <div id="kpiSalaryBreakdown" class="kpi-sub"></div>
+              <div id="kpiSalaryDiff" class="kpi-diff"></div>
+            </div>
+            <div class="kpi-pill kpi-pill-expense">
+              <span>Расходы</span>
+              <strong id="kpiExpense">0 ₸</strong>
+            </div>
+          </div>
+
+          <!-- Итоги по каждому банку / терминалу за период -->
+          <div id="terminalKpiStrip" class="terminal-kpi-strip"></div>
+
+          <!-- Таблица: помещается на экран iPad 1024px без горизонтального скролла -->
+          <div class="table-wrap">
+            <table class="journal-table">
+              <thead>
+                <tr>
+                  <th>Дата</th>
+                  <th>Сотрудник и заметка</th>
+                  <th class="num">Наличные</th>
+                  <th class="num">Безнал</th>
+                  <th class="num">Перевод / Перечисл.</th>
+                  <th class="num col-total">Итого</th>
+                  <th class="num">ЗП</th>
+                  <th class="num">Расходы</th>
+                  <th class="num col-balance">Остаток</th>
+                  <th class="actions-col"></th>
+                </tr>
+              </thead>
+              <tbody id="journalTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ВКЛАДКА 3: ЗАКАЗЫ (ПОДАРКИ) -->
+      <section id="tab-orders" class="tab-panel">
+        <div class="orders-layout">
+          <!-- Форма нового заказа -->
+          <form id="orderForm" class="sheet order-form" autocomplete="off">
+            <div class="section-head" style="margin-bottom: 12px;">
+              <span class="section-title">Новый заказ (подарки)</span>
+              <button type="button" id="openCatalogBtn" class="btn-link">Справочники</button>
+            </div>
+
+            <!-- Номер телефона (только цифры + кнопка цифровой клавиатуры) -->
+            <div class="field-line">
+              <div class="line-label-row">
+                <label for="orderPhoneInput">Номер телефона</label>
+                <button type="button" id="orderPhoneNumpadBtn" class="btn-link">Клавиатура</button>
+              </div>
+              <input
+                type="tel"
+                id="orderPhoneInput"
+                class="ui-input ui-input-amount"
+                inputmode="numeric"
+                placeholder="8 701 000 00 00"
+              >
+              <div id="orderDuplicatePhoneAlert" class="inline-alert hidden" style="margin-top: 8px; margin-bottom: 0;"></div>
+            </div>
+
+            <!-- Исполнитель и Позиции подарков (с плюсиком) -->
+            <div class="field-line">
+              <div class="line-label-row">
+                <label for="orderTypeSelect">Исполнитель</label>
+                <button type="button" id="openExecutorsCatalogBtn" class="btn-link">Изменить список</button>
+              </div>
+              <select id="orderTypeSelect" class="ui-select"></select>
+            </div>
+
+            <div class="field-line">
+              <div class="line-label-row">
+                <label>Подарки в заказе</label>
+                <div style="display: flex; gap: 10px; align-items: center;">
+                  <button type="button" id="openGiftsCatalogBtn" class="btn-link">Справочник подарков</button>
+                  <button type="button" id="addOrderItemBtn" class="btn-chip">+ Добавить подарок</button>
+                </div>
+              </div>
+              <div id="orderItemsContainer" class="order-items-list"></div>
+            </div>
+
+            <!-- Дата выдачи и Склад -->
+            <div class="two-col-tight" style="margin-bottom: 12px;">
+              <div class="field-group">
+                <label for="orderDateInput">Дата выдачи *</label>
+                <div class="input-icon-wrap">
+                  <svg class="input-lead-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <rect x="3" y="4.5" width="14" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.6"/>
+                    <path d="M3 8.5H17M6.5 2.5V5M13.5 2.5V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                  </svg>
+                  <input type="text" id="orderDateInput" class="ui-input has-lead-icon order-calendar-trigger" readonly placeholder="Выберите дату выдачи *">
+                </div>
+              </div>
+
+              <div class="field-group">
+                <div class="line-label-row" style="margin-bottom: 5px;">
+                  <label for="orderWarehouseSelect" style="margin-bottom: 0;">Склад</label>
+                  <button type="button" id="openWarehousesCatalogBtn" class="btn-link">Изменить</button>
+                </div>
+                <select id="orderWarehouseSelect" class="ui-select"></select>
+              </div>
+            </div>
+
+            <!-- Комментарий и Статус -->
+            <div class="two-col-tight" style="margin-bottom: 12px;">
+              <div class="field-group">
+                <label for="orderCommentInput">Комментарий</label>
+                <input type="text" id="orderCommentInput" class="ui-input" placeholder="Имя, предоплата, пожелания">
+              </div>
+              <div class="field-group">
+                <div class="line-label-row" style="margin-bottom: 5px;">
+                  <label for="orderStatusSelect" style="margin-bottom: 0;">Статус</label>
+                  <button type="button" id="openColorsCatalogBtn" class="btn-link">Цвета строк</button>
+                </div>
+                <select id="orderStatusSelect" class="ui-select">
+                  <option value="Принят">Принят</option>
+                  <option value="Собран">Собран</option>
+                  <option value="Выдан">Выдан</option>
+                  <option value="Отменён">Отменён</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Итого по заказу -->
+            <div class="hero-metric hero-balance" style="margin-bottom: 12px; padding: 10px 14px;">
+              <span class="hero-label">Общая сумма заказа</span>
+              <strong class="hero-value" id="orderTotalValue" style="font-size: 24px;">0 ₸</strong>
+            </div>
+
+            <div class="form-actions" style="margin-top: 8px;">
+              <button type="button" id="orderCancelEditBtn" class="btn btn-secondary hidden">Отмена</button>
+              <button type="button" id="orderResetBtn" class="btn btn-secondary">Очистить</button>
+              <button type="submit" id="orderSubmitBtn" class="btn btn-primary">Сохранить заказ</button>
+            </div>
+          </form>
+
+          <!-- Список заказов -->
+          <div class="sheet orders-list-sheet">
+            <div class="journal-toolbar">
+              <div class="journal-filters">
+                <input type="search" id="orderSearchInput" class="ui-input compact-select" placeholder="Поиск по телефону / заметке" style="width: 175px;">
+                <div class="date-filter-wrap">
+                  <button type="button" id="orderFilterDateBtn" class="ui-input compact-select date-filter-btn" title="Фильтр по дате выдачи">
+                    <svg class="date-filter-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <rect x="3" y="4.5" width="14" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.6"/>
+                      <path d="M3 8.5H17M6.5 2.5V5M13.5 2.5V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                    </svg>
+                    <span id="orderFilterDateLabel">Все даты</span>
+                  </button>
+                  <button type="button" id="orderFilterDateClearBtn" class="date-filter-clear hidden" title="Показать все даты">✕</button>
+                </div>
+                <select id="orderFilterExecutorSelect" class="ui-select compact-select" style="width: 145px;">
+                  <option value="ALL">Все исполнители</option>
+                </select>
+                <select id="orderFilterStatusSelect" class="ui-select compact-select" style="width: 125px;">
+                  <option value="all">Все статусы</option>
+                  <option value="Принят">Принят</option>
+                  <option value="Собран">Собран</option>
+                  <option value="Выдан">Выдан</option>
+                  <option value="Отменён">Отменён</option>
+                </select>
+                <select id="orderFilterWarehouseSelect" class="ui-select compact-select" style="width: 135px;"></select>
+              </div>
+              <div class="journal-actions">
+                <button type="button" id="syncOrdersSheetBtn" class="btn btn-secondary btn-compact" title="Выгрузить заказы на лист «Заказы» в Google Таблице">В Таблицу</button>
+                <button type="button" id="toolbarStatusColorsBtn" class="btn btn-secondary btn-compact">Цвета статусов</button>
+              </div>
+            </div>
+
+            <div id="ordersTotalsBar" class="orders-totals-bar"></div>
+
+            <div class="table-wrap">
+              <table class="journal-table" id="ordersTable">
+                <thead>
+                  <tr>
+                    <th class="sortable-th" data-sort="num">№ <span class="sort-arrow">▲</span></th>
+                    <th class="sortable-th" data-sort="deliveryDate">Выдача <span class="sort-arrow"></span></th>
+                    <th class="sortable-th" data-sort="phone">Телефон / Исполнитель <span class="sort-arrow"></span></th>
+                    <th class="sortable-th" data-sort="giftName">Подарки <span class="sort-arrow"></span></th>
+                    <th class="num sortable-th" data-sort="qty">Кол-во <span class="sort-arrow"></span></th>
+                    <th class="num sortable-th" data-sort="price">Цена <span class="sort-arrow"></span></th>
+                    <th class="num col-total sortable-th" data-sort="total">Сумма <span class="sort-arrow"></span></th>
+                    <th class="sortable-th" data-sort="warehouse">Склад / Статус <span class="sort-arrow"></span></th>
+                    <th class="actions-col"></th>
+                  </tr>
+                </thead>
+                <tbody id="ordersTableBody"></tbody>
+                <tfoot id="ordersTableFoot"></tfoot>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ВКЛАДКА 4: СВОД ПОДАРКОВ И КАЛЕНДАРЬ ВЫДАЧИ -->
+      <section id="tab-gifts" class="tab-panel">
+        <div class="gifts-layout">
+          <!-- Левая часть: Свод данных по подаркам -->
+          <div class="sheet">
+            <div class="section-head" style="margin-bottom: 12px;">
+              <span class="section-title">Свод данных по подаркам</span>
+            </div>
+
+            <div class="kpi-strip gifts-kpi-strip">
+              <div class="kpi-pill kpi-pill-primary">
+                <span>Всего заказов</span>
+                <strong id="giftsKpiOrders">0</strong>
+              </div>
+              <div class="kpi-pill kpi-pill-green">
+                <span>Всего подарков</span>
+                <strong id="giftsKpiQty">0 шт.</strong>
+              </div>
+              <div class="kpi-pill kpi-pill-expense">
+                <span>Не готово</span>
+                <strong id="giftsKpiNotReady">0 шт.</strong>
+              </div>
+              <div class="kpi-pill kpi-pill-warn">
+                <span>Осталось выдать</span>
+                <strong id="giftsKpiPending">0 шт.</strong>
+              </div>
+              <div class="kpi-pill">
+                <span>На сумму</span>
+                <strong id="giftsKpiSum">0 ₸</strong>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="journal-table">
+                <thead>
+                  <tr>
+                    <th>Подарок</th>
+                    <th class="num">В наличии (шт.)</th>
+                    <th class="num">Заказано</th>
+                    <th class="num">Не готово</th>
+                    <th class="num">Выдано</th>
+                    <th class="num">Свободно</th>
+                    <th class="num col-total">Сумма</th>
+                  </tr>
+                </thead>
+                <tbody id="giftsSummaryTableBody"></tbody>
+              </table>
+            </div>
+
+            <!-- Своды по складам и статусам -->
+            <div class="breakdowns-grid">
+              <div class="mini-summary-card">
+                <span class="section-title">По складам</span>
+                <div id="giftsByWarehouseList" class="mini-summary-list"></div>
+              </div>
+              <div class="mini-summary-card">
+                <span class="section-title">По статусам</span>
+                <div id="giftsByStatusList" class="mini-summary-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Правая часть: Календарь выдачи подарков -->
+          <div class="sheet">
+            <div class="section-head" style="margin-bottom: 10px;">
+              <span class="section-title">Календарь выдачи подарков</span>
+            </div>
+
+            <div class="calendar-nav">
+              <button type="button" id="giftsCalPrevBtn" class="calendar-nav-btn">‹</button>
+              <strong id="giftsCalMonthLabel" class="calendar-month-label">Декабрь 2026</strong>
+              <button type="button" id="giftsCalNextBtn" class="calendar-nav-btn">›</button>
+            </div>
+            <div id="giftsCalLegend" class="gifts-cal-legend"></div>
+            <div class="calendar-weekdays">
+              <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
+            </div>
+            <div id="giftsCalGrid" class="gifts-cal-grid"></div>
+
+            <div class="gifts-day-details">
+              <div class="section-head" style="margin-top: 14px; margin-bottom: 8px;">
+                <span class="section-title" id="giftsDayTitle">Выдачи на выбранную дату</span>
+              </div>
+              <div id="giftsDayOrdersList" class="gifts-day-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ВКЛАДКА 5: НАСТРОЙКИ -->
+      <section id="tab-settings" class="tab-panel">
+        <div class="settings-grid">
+          <div class="sheet">
+            <div class="section-head" style="margin-bottom: 16px;">
+              <span class="section-title">Параметры кассы</span>
+            </div>
+
+            <div class="field-group">
+              <label for="currencySelect">Валюта</label>
+              <select id="currencySelect" class="ui-select">
+                <option value="₸">Тенге (₸)</option>
+                <option value="₽">Рубли (₽)</option>
+                <option value="сум">Сумы (сум)</option>
+                <option value="$">Доллары ($)</option>
+              </select>
+            </div>
+
+            <div class="field-group" style="margin-top: 14px;">
+              <label for="initialBalanceInput">Начальный остаток (до первой записи)</label>
+              <input type="number" id="initialBalanceInput" class="ui-input" min="0" step="1" inputmode="numeric">
+            </div>
+
+            <div class="field-group" style="margin-top: 14px;">
+              <label>Формула расчёта ЗП</label>
+              <div class="two-col-tight">
+                <div>
+                  <input type="number" id="salaryFixedInput" class="ui-input" min="0" step="1" inputmode="numeric" placeholder="Оклад">
+                  <span class="field-hint">Фикс (оклад)</span>
+                </div>
+                <div>
+                  <input type="number" id="salaryPercentInput" class="ui-input" min="0" max="100" step="0.1" inputmode="decimal" placeholder="%">
+                  <span class="field-hint">Процент от выручки</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="field-group" style="margin-top: 14px;">
+              <label for="ownerPinInput">PIN-код владельца (защита настроек и удаления)</label>
+              <input type="password" id="ownerPinInput" class="ui-input" maxlength="6" inputmode="numeric" placeholder="Пусто — без защиты">
+            </div>
+
+            <div class="form-actions" style="margin-top: 20px;">
+              <button type="button" id="saveSettingsBtn" class="btn btn-primary">Сохранить настройки</button>
+            </div>
+          </div>
+
+          <div class="sheet">
+            <div class="manage-section">
+              <div class="section-head">
+                <span class="section-title">Сотрудники</span>
+                <button type="button" id="settingsAddCashierBtn" class="btn-chip">+ Добавить</button>
+              </div>
+              <div id="settingsCashiersList" class="crud-list"></div>
+            </div>
+
+            <div class="manage-section" style="margin-top: 20px;">
+              <div class="section-head">
+                <span class="section-title">Терминалы</span>
+                <button type="button" id="settingsAddTerminalBtn" class="btn-chip">+ Добавить</button>
+              </div>
+              <div id="settingsTerminalsList" class="crud-list"></div>
+            </div>
+
+            <div class="danger-zone">
+              <span class="section-title">Безопасность входа (пароль сайта)</span>
+              <p class="muted-text" id="authCurrentUserText" style="margin-top: 6px;">Вход выполнен</p>
+              <div class="list-add-row" style="margin-top: 10px;">
+                <input type="password" id="newAuthPasswordInput" class="ui-input" placeholder="Новый пароль (мин. 6 символов)">
+                <button type="button" id="changeAuthPasswordBtn" class="btn btn-primary">Сменить пароль</button>
+              </div>
+              <p id="authPasswordStatusText" class="field-hint" style="margin-top: 8px;"></p>
+            </div>
+
+            <div class="danger-zone">
+              <span class="section-title">Облачная синхронизация (Supabase)</span>
+              <p class="muted-text" style="margin-top: 6px;">
+                Укажите URL и Anon Key вашего проекта Supabase, чтобы смены сразу появлялись и на iPad, и на вашем телефоне.
+              </p>
+              <div class="field-group" style="margin-top: 10px;">
+                <label for="supabaseUrlInput">Project URL</label>
+                <input type="url" id="supabaseUrlInput" class="ui-input" placeholder="https://xxxxxx.supabase.co">
+              </div>
+              <div class="field-group" style="margin-top: 10px;">
+                <label for="supabaseKeyInput">Anon Key</label>
+                <input type="password" id="supabaseKeyInput" class="ui-input" placeholder="eyJhbGciOi...">
+              </div>
+              <div class="cloud-actions">
+                <button type="button" id="syncCloudBtn" class="btn btn-primary">Подключить и синхронизировать</button>
+              </div>
+              <p id="cloudStatusText" class="field-hint" style="margin-top: 8px;">Режим: только локально на этом устройстве</p>
+            </div>
+
+            <div class="danger-zone">
+              <span class="section-title">Резервная копия в Google Таблицу</span>
+              <p class="muted-text" style="margin-top: 6px;">
+                При каждом сохранении или изменении смены и заказа данные автоматически выгружаются в вашу Google Таблицу на листы «Журнал» и «Заказы».
+              </p>
+              <div class="field-group" style="margin-top: 10px;">
+                <label for="googleSheetsUrlInput">URL веб-приложения (Apps Script)</label>
+                <input type="url" id="googleSheetsUrlInput" class="ui-input" placeholder="https://script.google.com/macros/s/.../exec">
+              </div>
+              <div class="cloud-actions">
+                <button type="button" id="saveGoogleSheetsBtn" class="btn btn-secondary" style="width: 100%;">Сохранить и выгрузить в таблицу</button>
+              </div>
+              <p id="googleSheetsStatusText" class="field-hint" style="margin-top: 8px;">Не подключено</p>
+            </div>
+
+            <div class="danger-zone">
+              <span class="section-title">Данные журнала</span>
+              <div class="danger-actions">
+                <button type="button" id="loadDemoBtn" class="btn btn-secondary">Демо-данные</button>
+                <button type="button" id="clearAllBtn" class="btn btn-danger">Очистить всё</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ВИРТУАЛЬНАЯ ЦИФРОВАЯ КЛАВИАТУРА -->
+  <div id="numpadModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="numpad-dialog">
+      <div class="modal-head">
+        <span class="modal-title" id="numpadTitle">Сумма</span>
+        <button type="button" id="numpadCloseBtn" class="modal-close">✕</button>
+      </div>
+      <div class="numpad-display" id="numpadDisplay">0 ₸</div>
+      <div class="numpad-grid">
+        <button type="button" class="numpad-key" data-key="1">1</button>
+        <button type="button" class="numpad-key" data-key="2">2</button>
+        <button type="button" class="numpad-key" data-key="3">3</button>
+        <button type="button" class="numpad-key" data-key="4">4</button>
+        <button type="button" class="numpad-key" data-key="5">5</button>
+        <button type="button" class="numpad-key" data-key="6">6</button>
+        <button type="button" class="numpad-key" data-key="7">7</button>
+        <button type="button" class="numpad-key" data-key="8">8</button>
+        <button type="button" class="numpad-key" data-key="9">9</button>
+        <button type="button" class="numpad-key numpad-key-muted" data-key="000">000</button>
+        <button type="button" class="numpad-key" data-key="0">0</button>
+        <button type="button" class="numpad-key numpad-key-back" data-action="backspace">⌫</button>
+      </div>
+      <div class="numpad-actions numpad-actions-3">
+        <button type="button" class="btn btn-secondary" id="numpadClearBtn">Сброс</button>
+        <button type="button" class="btn btn-secondary" id="numpadNextBtn">Далее →</button>
+        <button type="button" class="btn btn-primary" id="numpadDoneBtn">Готово</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- УПРАВЛЕНИЕ СПИСКОМ -->
+  <div id="listModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="list-dialog">
+      <div class="modal-head">
+        <span class="modal-title" id="listModalTitle">Список</span>
+        <button type="button" id="listModalCloseBtn" class="modal-close">✕</button>
+      </div>
+      <div class="list-add-row">
+        <input type="text" id="listModalAddInput" class="ui-input" placeholder="Новое название">
+        <button type="button" id="listModalAddBtn" class="btn btn-primary">Добавить</button>
+      </div>
+      <div id="listModalItems" class="crud-list" style="margin-top: 14px;"></div>
+    </div>
+  </div>
+
+  <!-- ФОРМУЛА ЗП -->
+  <div id="salaryFormulaModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="list-dialog">
+      <div class="modal-head">
+        <span class="modal-title">Формула расчёта ЗП</span>
+        <button type="button" id="salaryFormulaCloseBtn" class="modal-close">✕</button>
+      </div>
+      <p class="muted-text" style="margin-bottom: 14px;">
+        ЗП = Оклад + Процент от выручки. Если работают вдвоём, общая сумма делится пополам.
+      </p>
+      <div class="two-col-tight">
+        <div class="field-group">
+          <label for="modalSalaryFixed">Оклад</label>
+          <input type="number" id="modalSalaryFixed" class="ui-input" min="0" step="1" inputmode="numeric">
+        </div>
+        <div class="field-group">
+          <label for="modalSalaryPercent">Процент (%)</label>
+          <input type="number" id="modalSalaryPercent" class="ui-input" min="0" max="100" step="0.1" inputmode="decimal">
+        </div>
+      </div>
+      <div class="form-actions" style="margin-top: 16px;">
+        <button type="button" id="salaryFormulaSaveBtn" class="btn btn-primary">Применить</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- МИНИ-КАЛЕНДАРЬ -->
+  <div id="calendarModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="calendar-dialog">
+      <div class="modal-head">
+        <span class="modal-title" id="calendarModalTitle">Выберите дату</span>
+        <button type="button" id="calendarCloseBtn" class="modal-close">✕</button>
+      </div>
+      <div class="calendar-nav">
+        <button type="button" id="calendarPrevMonthBtn" class="calendar-nav-btn">‹</button>
+        <strong id="calendarMonthLabel" class="calendar-month-label">Ноябрь 2026</strong>
+        <button type="button" id="calendarNextMonthBtn" class="calendar-nav-btn">›</button>
+      </div>
+      <div class="calendar-weekdays">
+        <span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>
+      </div>
+      <div id="calendarDaysGrid" class="calendar-days-grid"></div>
+      <div class="calendar-actions">
+        <button type="button" id="calendarClearBtn" class="btn btn-secondary">Сбросить</button>
+        <button type="button" id="calendarTodayBtn" class="btn btn-primary">Сегодня</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- МОДАЛКА СПРАВОЧНИКОВ ЗАКАЗОВ -->
+  <div id="catalogModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="list-dialog" style="max-width: 600px;">
+      <div class="modal-head">
+        <span class="modal-title" id="catalogModalTitle">Справочники и настройки заказов</span>
+        <button type="button" id="catalogCloseBtn" class="modal-close">✕</button>
+      </div>
+      <div class="catalog-tabs">
+        <button type="button" class="btn-chip catalog-tab-btn active" data-cat="gifts">Подарки и цвета</button>
+        <button type="button" class="btn-chip catalog-tab-btn" data-cat="types">Исполнители</button>
+        <button type="button" class="btn-chip catalog-tab-btn" data-cat="warehouses">Склады</button>
+        <button type="button" class="btn-chip catalog-tab-btn" data-cat="colors">Цвета статусов</button>
+      </div>
+      <div id="catalogAddRow" class="list-add-row" style="margin-top: 12px;">
+        <input type="text" id="catalogAddNameInput" class="ui-input" placeholder="Название подарка">
+        <input type="number" id="catalogAddPriceInput" class="ui-input" placeholder="Цена ₸" style="width: 125px;">
+        <button type="button" id="catalogAddBtn" class="btn btn-primary">Добавить</button>
+      </div>
+      <div id="catalogItemsList" class="crud-list" style="margin-top: 12px; max-height: 390px;"></div>
+    </div>
+  </div>
+
+  <script src="auth.js"></script>
+  <script src="app.js"></script>
+  <script src="orders.js"></script>
+</body>
+</html>

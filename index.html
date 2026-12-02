@@ -592,6 +592,9 @@
                   </button>
                   <button type="button" id="orderFilterDateClearBtn" class="date-filter-clear hidden" title="Показать все даты">✕</button>
                 </div>
+                <select id="orderFilterGiftSelect" class="ui-select compact-select" style="width: 155px;">
+                  <option value="ALL">Все подарки</option>
+                </select>
                 <select id="orderFilterExecutorSelect" class="ui-select compact-select" style="width: 145px;">
                   <option value="ALL">Все исполнители</option>
                 </select>
@@ -617,6 +620,7 @@
                 <thead>
                   <tr>
                     <th class="sortable-th" data-sort="num">№ <span class="sort-arrow">▲</span></th>
+                    <th class="sortable-th" data-sort="createdAt">Ввод заказа <span class="sort-arrow"></span></th>
                     <th class="sortable-th" data-sort="deliveryDate">Выдача <span class="sort-arrow"></span></th>
                     <th class="sortable-th" data-sort="phone">Телефон / Исполнитель <span class="sort-arrow"></span></th>
                     <th class="sortable-th" data-sort="giftName">Подарки <span class="sort-arrow"></span></th>

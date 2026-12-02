@@ -139,6 +139,7 @@
   var orderFilterDateLabel = document.getElementById("orderFilterDateLabel");
   var orderFilterDateClearBtn = document.getElementById("orderFilterDateClearBtn");
   var orderFilterDateIso = "";
+  var orderFilterGiftSelect = document.getElementById("orderFilterGiftSelect");
   var orderFilterExecutorSelect = document.getElementById("orderFilterExecutorSelect");
   var orderFilterStatusSelect = document.getElementById("orderFilterStatusSelect");
   var orderFilterWarehouseSelect = document.getElementById("orderFilterWarehouseSelect");
@@ -189,6 +190,26 @@
     var p = String(isoDate).split("-");
     if (p.length !== 3) return isoDate;
     return p[2] + "." + p[1] + "." + p[0];
+  }
+
+  function formatCreatedDateTimeHtml(ts) {
+    var num = Number(ts) || 0;
+    if (!num) return '<span class="muted-text">—</span>';
+    var d = new Date(num);
+    if (isNaN(d.getTime())) return '<span class="muted-text">—</span>';
+    var day = String(d.getDate());
+    var mon = String(d.getMonth() + 1);
+    var yr = d.getFullYear();
+    var hr = String(d.getHours());
+    var min = String(d.getMinutes());
+    if (day.length < 2) day = "0" + day;
+    if (mon.length < 2) mon = "0" + mon;
+    if (hr.length < 2) hr = "0" + hr;
+    if (min.length < 2) min = "0" + min;
+    return (
+      "<div>" + day + "." + mon + "." + yr + "</div>" +
+      '<span class="cell-sub">' + hr + ":" + min + "</span>"
+    );
   }
 
   function parseIntSafe(val) {
@@ -754,9 +775,41 @@
 
   function populateOrderDropdowns() {
     var prevType = orderTypeSelect.value;
+    var prevFilterGift = orderFilterGiftSelect ? orderFilterGiftSelect.value : "ALL";
     var prevFilterExec = orderFilterExecutorSelect ? orderFilterExecutorSelect.value : "ALL";
     var prevWh = orderWarehouseSelect.value;
     var prevFilterWh = orderFilterWarehouseSelect.value;
+
+    if (orderFilterGiftSelect) {
+      orderFilterGiftSelect.innerHTML = '<option value="ALL">Все подарки</option>';
+      var seenGifts = {};
+      for (var gf = 0; gf < catalog.gifts.length; gf++) {
+        var gName = catalog.gifts[gf].name;
+        if (gName && !seenGifts[gName]) {
+          seenGifts[gName] = true;
+          var optFG = document.createElement("option");
+          optFG.value = gName;
+          optFG.textContent = gName;
+          orderFilterGiftSelect.appendChild(optFG);
+        }
+      }
+      for (var go = 0; go < orders.length; go++) {
+        var gItems = getOrderItems(orders[go]);
+        for (var gi = 0; gi < gItems.length; gi++) {
+          var ordGName = (gItems[gi].giftName || "").trim();
+          if (ordGName && !seenGifts[ordGName]) {
+            seenGifts[ordGName] = true;
+            var optFGExtra = document.createElement("option");
+            optFGExtra.value = ordGName;
+            optFGExtra.textContent = ordGName;
+            orderFilterGiftSelect.appendChild(optFGExtra);
+          }
+        }
+      }
+      if (prevFilterGift && (prevFilterGift === "ALL" || seenGifts[prevFilterGift])) {
+        orderFilterGiftSelect.value = prevFilterGift;
+      }
+    }
 
     orderTypeSelect.innerHTML = "";
     if (orderFilterExecutorSelect) {
@@ -1326,6 +1379,7 @@
 
   function getSortValue(o, key, numMap) {
     if (key === "num") return numMap[o.id] || 0;
+    if (key === "createdAt") return Number(o.createdAt) || 0;
     if (key === "deliveryDate") return o.deliveryDate || "";
     if (key === "phone") return normalizePhone(o.phone);
     if (key === "giftName") return getOrderGiftsSummaryText(o).toLowerCase();
@@ -1352,6 +1406,7 @@
 
   function renderOrdersTable() {
     var q = (orderSearchInput.value || "").trim().toLowerCase();
+    var fGift = orderFilterGiftSelect ? (orderFilterGiftSelect.value || "ALL") : "ALL";
     var fExec = orderFilterExecutorSelect ? (orderFilterExecutorSelect.value || "ALL") : "ALL";
     var fStatus = orderFilterStatusSelect.value || "all";
     var fWh = orderFilterWarehouseSelect.value || "ALL";
@@ -1364,6 +1419,17 @@
     var filtered = orders.filter(function (o) {
       var oSt = normalizeStatus(o.status);
       if (orderFilterDateIso && o.deliveryDate !== orderFilterDateIso) return false;
+      if (fGift.toUpperCase() !== "ALL") {
+        var oItems = getOrderItems(o);
+        var hasGift = false;
+        for (var gi = 0; gi < oItems.length; gi++) {
+          if ((oItems[gi].giftName || "") === fGift) {
+            hasGift = true;
+            break;
+          }
+        }
+        if (!hasGift) return false;
+      }
       if (fExec.toUpperCase() !== "ALL" && (o.orderType || "") !== fExec) return false;
       if (fStatus.toUpperCase() !== "ALL" && oSt !== fStatus) return false;
       if (fWh.toUpperCase() !== "ALL" && o.warehouse !== fWh) return false;
@@ -1396,23 +1462,36 @@
       return sortDir === "asc" ? cmp : -cmp;
     });
 
-    // Подсчёт строки итогов по текущей выборке (количество каждого подарка, общее кол-во и сумма)
+    // Подсчёт строки итогов по текущей выборке (если выбран конкретный подарок — считаем именно его)
     var sumOrdersCount = 0;
     var sumTotalQty = 0;
     var sumTotalMoney = 0;
     var sumByGift = {};
+    var isSpecificGiftFilter = fGift.toUpperCase() !== "ALL";
     for (var sIdx = 0; sIdx < filtered.length; sIdx++) {
       var so = filtered[sIdx];
       var soSt = normalizeStatus(so.status);
       if (fStatus.toUpperCase() === "ALL" && soSt === "Отменён") continue;
       sumOrdersCount += 1;
-      sumTotalMoney += parseIntSafe(so.total);
       var sItems = getOrderItems(so);
-      for (var si = 0; si < sItems.length; si++) {
-        var sgName = sItems[si].giftName || "Без названия";
-        var sgQty = parseIntSafe(sItems[si].qty) || 1;
-        sumTotalQty += sgQty;
-        sumByGift[sgName] = (sumByGift[sgName] || 0) + sgQty;
+      if (isSpecificGiftFilter) {
+        for (var si1 = 0; si1 < sItems.length; si1++) {
+          var sgName1 = sItems[si1].giftName || "Без названия";
+          if (sgName1 !== fGift) continue;
+          var sgQty1 = parseIntSafe(sItems[si1].qty) || 1;
+          var sgSum1 = parseIntSafe(sItems[si1].total);
+          sumTotalQty += sgQty1;
+          sumTotalMoney += sgSum1;
+          sumByGift[sgName1] = (sumByGift[sgName1] || 0) + sgQty1;
+        }
+      } else {
+        sumTotalMoney += parseIntSafe(so.total);
+        for (var si = 0; si < sItems.length; si++) {
+          var sgName = sItems[si].giftName || "Без названия";
+          var sgQty = parseIntSafe(sItems[si].qty) || 1;
+          sumTotalQty += sgQty;
+          sumByGift[sgName] = (sumByGift[sgName] || 0) + sgQty;
+        }
       }
     }
 
@@ -1451,7 +1530,7 @@
 
     if (!filtered.length) {
       ordersTableBody.innerHTML =
-        '<tr><td colspan="9" class="empty-state">Заказы не найдены. Измените фильтр или добавьте заказ выше.</td></tr>';
+        '<tr><td colspan="10" class="empty-state">Заказы не найдены. Измените фильтр или добавьте заказ выше.</td></tr>';
       if (ordersTableFoot) ordersTableFoot.innerHTML = "";
       return;
     }
@@ -1496,6 +1575,7 @@
       html +=
         '<tr class="order-colored-row" style="background-color: ' + escapeHtml(rowBg) + ';">' +
           '<td class="order-num-cell">' + ordNum + "</td>" +
+          '<td style="white-space: nowrap; font-variant-numeric: tabular-nums;">' + formatCreatedDateTimeHtml(o.createdAt) + "</td>" +
           '<td style="white-space: nowrap;"><strong>' + escapeHtml(formatDisplayDate(o.deliveryDate)) + "</strong></td>" +
           "<td>" +
             "<div><strong>" + escapeHtml(o.phone) + "</strong>" + dupBadge + "</div>" +
@@ -1530,7 +1610,7 @@
     if (ordersTableFoot) {
       ordersTableFoot.innerHTML =
         '<tr class="orders-tfoot-row">' +
-          '<td colspan="3">ИТОГО (' + sumOrdersCount + " зак.)</td>" +
+          '<td colspan="4">ИТОГО (' + sumOrdersCount + " зак.)</td>" +
           "<td>" +
             (giftBreakdownInlineHtml
               ? '<div class="orders-totals-gifts">' + giftBreakdownInlineHtml + "</div>"
@@ -1658,6 +1738,9 @@
   }
 
   orderSearchInput.addEventListener("input", renderOrdersTable);
+  if (orderFilterGiftSelect) {
+    orderFilterGiftSelect.addEventListener("change", renderOrdersTable);
+  }
   if (orderFilterExecutorSelect) {
     orderFilterExecutorSelect.addEventListener("change", renderOrdersTable);
   }

@@ -1,0 +1,2448 @@
+(function () {
+  "use strict";
+
+  var STORAGE_WH_ENTRIES_KEY = "ipad_kassa_wh_entries_v2";
+  var STORAGE_WH_PRODUCTS_KEY = "ipad_kassa_wh_products_v2";
+  var STORAGE_WH_SUPPLIERS_KEY = "ipad_kassa_wh_suppliers_v1";
+  var STORAGE_CLOUD_KEY = "ipad_kassa_cloud_v1";
+  var STORAGE_SETTINGS_KEY = "ipad_kassa_settings_v2";
+
+  var DEFAULT_GSHEETS_URL =
+    "https://script.google.com/macros/s/AKfycbyNrvnSbqLyyq_i68fckBCd7zeJtfiAcSGoL5zcAh9AKUS9XKIFiM212iSfeuMpe0ya/exec";
+
+  var DEFAULT_CLOUD = {
+    url: "https://gedsyywzqbfuhsppxwkt.supabase.co",
+    key: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdlZHN5eXd6cWJmdWhzcHB4d2t0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU1NDg3OTgsImV4cCI6MjExMTEyNDc5OH0.ormZpTy2xAJh6eXxRGIDTGGBEcx1dKiI5Q41Rn7ZLNA"
+  };
+
+  var MONTH_NAMES_RU = [
+    "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+    "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"
+  ];
+
+  var DEFAULT_SUPPLIERS = ["Основной склад", "Европа Опт", "Кондитер Трейд"];
+
+  var DEFAULT_DEMO_PRODUCTS = [
+    {
+      name: "печенье twix 132 гр",
+      perBox: 12,
+      perBoxDate: "2026-12-01",
+      perBoxHistory: [{ value: 12, date: "2026-12-01" }],
+      price: 1300,
+      priceDate: "2026-12-05",
+      priceHistory: [
+        { value: 1300, date: "2026-12-05" },
+        { value: 1250, date: "2026-12-01" }
+      ],
+      barcodeItem: "5000159459228",
+      barcodeBox: "15000159459225"
+    },
+    {
+      name: "Милка Лео р",
+      perBox: 8,
+      perBoxDate: "2026-12-01",
+      perBoxHistory: [{ value: 8, date: "2026-12-01" }],
+      price: 1800,
+      priceDate: "2026-12-01",
+      priceHistory: [{ value: 1800, date: "2026-12-01" }],
+      barcodeItem: "7622210100917",
+      barcodeBox: ""
+    },
+    {
+      name: "кноперс батончик 40 гр",
+      perBox: 24,
+      perBoxDate: "2026-12-01",
+      perBoxHistory: [{ value: 24, date: "2026-12-01" }],
+      price: 270,
+      priceDate: "2026-12-05",
+      priceHistory: [
+        { value: 270, date: "2026-12-05" },
+        { value: 370, date: "2026-11-20" }
+      ],
+      barcodeItem: "4014400900514",
+      barcodeBox: "4014400900521"
+    },
+    {
+      name: "паста Лотус 400 гр",
+      perBox: 12,
+      perBoxDate: "2026-12-01",
+      perBoxHistory: [{ value: 12, date: "2026-12-01" }],
+      price: 2500,
+      priceDate: "2026-12-01",
+      priceHistory: [{ value: 2500, date: "2026-12-01" }],
+      barcodeItem: "5410126116953",
+      barcodeBox: ""
+    },
+    {
+      name: "мармелад видал 20 гр",
+      perBox: 144,
+      perBoxDate: "2026-12-01",
+      perBoxHistory: [{ value: 144, date: "2026-12-01" }],
+      price: 170,
+      priceDate: "2026-12-01",
+      priceHistory: [{ value: 170, date: "2026-12-01" }],
+      barcodeItem: "",
+      barcodeBox: ""
+    }
+  ];
+
+  var whForm = document.getElementById("warehouseForm");
+  if (!whForm) return;
+
+  // Состояние
+  var suppliers = loadSuppliers();
+  var products = loadProducts();
+  var entries = loadEntries();
+  var currentMode = "in"; // "in" | "out"
+  var editingEntryId = null;
+  var editingProdIdx = null;
+  var editingSupIdx = null;
+  var whFilterDateFromIso = "";
+  var whFilterDateToIso = "";
+  var sortKey = "date";
+  var sortDir = "asc";
+
+  // DOM-элементы сводки
+  var whKpiIncoming = document.getElementById("whKpiIncoming");
+  var whKpiExpense = document.getElementById("whKpiExpense");
+  var whKpiDebt = document.getElementById("whKpiDebt");
+  var whKpiDebtCard = document.getElementById("whKpiDebtCard");
+  var whKpiCount = document.getElementById("whKpiCount");
+  var whProductsCount = document.getElementById("whProductsCount");
+  var whSuppliersCount = document.getElementById("whSuppliersCount");
+  var whBySupplierList = document.getElementById("whBySupplierList");
+
+  var openWhProductsBtn = document.getElementById("openWhProductsBtn");
+  var openWhSuppliersBtn = document.getElementById("openWhSuppliersBtn");
+  var whEditSuppliersInlineBtn = document.getElementById("whEditSuppliersInlineBtn");
+  var syncWhSheetBtn = document.getElementById("syncWhSheetBtn");
+  var whResetFiltersBtn = document.getElementById("whResetFiltersBtn");
+  var refreshCloudBtn = document.getElementById("refreshCloudBtn");
+
+  // DOM-элементы формы
+  var modeBtns = document.querySelectorAll(".wh-mode-btn");
+  var whDateInput = document.getElementById("whDateInput");
+  var whSupplierSelect = document.getElementById("whSupplierSelect");
+  var whIncomingFields = document.getElementById("whIncomingFields");
+  var whExpenseFields = document.getElementById("whExpenseFields");
+
+  var whNameInput = document.getElementById("whNameInput");
+  var whOpenScannerBtn = document.getElementById("whOpenScannerBtn");
+  var whSuggestList = document.getElementById("whSuggestList");
+  var whProductBadgeHint = document.getElementById("whProductBadgeHint");
+  var whBarcodeItemInput = document.getElementById("whBarcodeItemInput");
+  var whBarcodeBoxInput = document.getElementById("whBarcodeBoxInput");
+  var whScanItemBtn = document.getElementById("whScanItemBtn");
+  var whScanBoxBtn = document.getElementById("whScanBoxBtn");
+  var whStreamScanToggle = document.getElementById("whStreamScanToggle");
+  var whScanStatusBadge = document.getElementById("whScanStatusBadge");
+  var whBoxesSelect = document.getElementById("whBoxesSelect");
+  var whBoxesInput = document.getElementById("whBoxesInput");
+  var whPerBoxInput = document.getElementById("whPerBoxInput");
+  var whHintPerBox = document.getElementById("whHintPerBox");
+  var whPerBoxHistorySelect = document.getElementById("whPerBoxHistorySelect");
+  var whPriceInput = document.getElementById("whPriceInput");
+  var whHintPrice = document.getElementById("whHintPrice");
+  var whPriceHistorySelect = document.getElementById("whPriceHistorySelect");
+  var whCommentInput = document.getElementById("whCommentInput");
+  var whLivePiecesText = document.getElementById("whLivePiecesText");
+  var whLiveSumText = document.getElementById("whLiveSumText");
+  var whCancelEditBtn = document.getElementById("whCancelEditBtn");
+  var whSubmitBtn = document.getElementById("whSubmitBtn");
+
+  var whExpNameInput = document.getElementById("whExpNameInput");
+  var whExpAmountInput = document.getElementById("whExpAmountInput");
+  var whExpCommentInput = document.getElementById("whExpCommentInput");
+  var whCancelEditExpBtn = document.getElementById("whCancelEditExpBtn");
+  var whSubmitExpBtn = document.getElementById("whSubmitExpBtn");
+
+  // DOM-элементы фильтров и таблицы
+  var whSearchInput = document.getElementById("whSearchInput");
+  var whFilterDateFromBtn = document.getElementById("whFilterDateFromBtn");
+  var whFilterDateFromLabel = document.getElementById("whFilterDateFromLabel");
+  var whFilterDateFromClearBtn = document.getElementById("whFilterDateFromClearBtn");
+  var whFilterDateToBtn = document.getElementById("whFilterDateToBtn");
+  var whFilterDateToLabel = document.getElementById("whFilterDateToLabel");
+  var whFilterDateToClearBtn = document.getElementById("whFilterDateToClearBtn");
+  var whFilterSupplierSelect = document.getElementById("whFilterSupplierSelect");
+  var whFilterProductSelect = document.getElementById("whFilterProductSelect");
+  var whFilterTypeSelect = document.getElementById("whFilterTypeSelect");
+  var warehouseTable = document.getElementById("warehouseTable");
+  var warehouseTableBody = document.getElementById("warehouseTableBody");
+  var warehouseTableFoot = document.getElementById("warehouseTableFoot");
+
+  // Модалка поставщиков
+  var whSuppliersModal = document.getElementById("whSuppliersModal");
+  var whSuppliersCloseBtn = document.getElementById("whSuppliersCloseBtn");
+  var whSupAddNameInput = document.getElementById("whSupAddNameInput");
+  var whSupAddBtn = document.getElementById("whSupAddBtn");
+  var whSuppliersList = document.getElementById("whSuppliersList");
+
+  // Модалка базы товаров
+  var whProductsModal = document.getElementById("whProductsModal");
+  var whProductsCloseBtn = document.getElementById("whProductsCloseBtn");
+  var whProdAddNameInput = document.getElementById("whProdAddNameInput");
+  var whProdAddPerBoxInput = document.getElementById("whProdAddPerBoxInput");
+  var whProdAddPriceInput = document.getElementById("whProdAddPriceInput");
+  var whProdAddBarcodeItemInput = document.getElementById("whProdAddBarcodeItemInput");
+  var whProdAddBarcodeBoxInput = document.getElementById("whProdAddBarcodeBoxInput");
+  var whProdAddScanItemBtn = document.getElementById("whProdAddScanItemBtn");
+  var whProdAddScanBoxBtn = document.getElementById("whProdAddScanBoxBtn");
+  var whProdAddBtn = document.getElementById("whProdAddBtn");
+  var whProdSearchInput = document.getElementById("whProdSearchInput");
+  var whProductsList = document.getElementById("whProductsList");
+
+  // Модалка сканера штрихкодов
+  var whScannerModal = document.getElementById("whScannerModal");
+  var whScannerTitle = document.getElementById("whScannerTitle");
+  var whScannerCloseBtn = document.getElementById("whScannerCloseBtn");
+  var whScannerCancelBtn = document.getElementById("whScannerCancelBtn");
+  var whScannerStatus = document.getElementById("whScannerStatus");
+  var whScannerManualInput = document.getElementById("whScannerManualInput");
+  var whScannerManualApplyBtn = document.getElementById("whScannerManualApplyBtn");
+  var whScannerFileInput = document.getElementById("whScannerFileInput");
+  var whScannerStreamWrap = document.getElementById("whScannerStreamWrap");
+  var whScannerStreamToggle = document.getElementById("whScannerStreamToggle");
+  var activeHtml5Qr = null;
+  var activeScannerCallback = null;
+  var activeScannerAllowStream = false;
+  var lastCameraScanTs = 0;
+  var streamScanEnabled = false;
+
+  // Утилиты
+  function toIsoDate(d) {
+    var y = d.getFullYear();
+    var m = String(d.getMonth() + 1);
+    var day = String(d.getDate());
+    if (m.length < 2) m = "0" + m;
+    if (day.length < 2) day = "0" + day;
+    return y + "-" + m + "-" + day;
+  }
+
+  function formatDisplayDate(iso) {
+    if (!iso) return "";
+    var p = String(iso).split("-");
+    if (p.length !== 3) return iso;
+    return p[2] + "." + p[1] + "." + p[0];
+  }
+
+  function parseNum(val) {
+    var cleaned = String(val === undefined || val === null ? "" : val)
+      .replace(",", ".")
+      .replace(/[^\d.-]/g, "");
+    var n = parseFloat(cleaned);
+    return isNaN(n) ? 0 : n;
+  }
+
+  function formatPlain(num) {
+    var n = Math.round(Number(num) || 0);
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  }
+
+  function formatMoney(num) {
+    return formatPlain(num) + " ₸";
+  }
+
+  function escapeHtml(str) {
+    return String(str === undefined || str === null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function normalizeProduct(p) {
+    var today = toIsoDate(new Date());
+    var perBox = Math.max(1, parseNum(p.perBox));
+    var price = Math.max(0, parseNum(p.price));
+    var perBoxDate = p.perBoxDate || today;
+    var priceDate = p.priceDate || today;
+    var perBoxHistory = Array.isArray(p.perBoxHistory) && p.perBoxHistory.length
+      ? p.perBoxHistory.slice()
+      : [{ value: perBox, date: perBoxDate }];
+    var priceHistory = Array.isArray(p.priceHistory) && p.priceHistory.length
+      ? p.priceHistory.slice()
+      : [{ value: price, date: priceDate }];
+
+    return {
+      name: String(p.name || "").trim(),
+      perBox: perBox,
+      perBoxDate: perBoxDate,
+      perBoxHistory: perBoxHistory,
+      price: price,
+      priceDate: priceDate,
+      priceHistory: priceHistory,
+      barcodeItem: String(p.barcodeItem || "").trim(),
+      barcodeBox: String(p.barcodeBox || "").trim()
+    };
+  }
+
+  function loadSuppliers() {
+    try {
+      var raw = localStorage.getItem(STORAGE_WH_SUPPLIERS_KEY);
+      if (!raw) return DEFAULT_SUPPLIERS.slice();
+      var p = JSON.parse(raw);
+      return Array.isArray(p) && p.length ? p : DEFAULT_SUPPLIERS.slice();
+    } catch (e) {
+      return DEFAULT_SUPPLIERS.slice();
+    }
+  }
+
+  function saveSuppliers(skipCloud) {
+    localStorage.setItem(STORAGE_WH_SUPPLIERS_KEY, JSON.stringify(suppliers));
+    if (whSuppliersCount) whSuppliersCount.textContent = String(suppliers.length);
+    if (!skipCloud) syncWhMetaToCloud();
+  }
+
+  function loadProducts() {
+    try {
+      var raw = localStorage.getItem(STORAGE_WH_PRODUCTS_KEY);
+      if (!raw) return [];
+      var p = JSON.parse(raw);
+      return Array.isArray(p) ? p.map(normalizeProduct) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveProducts(skipCloud) {
+    localStorage.setItem(STORAGE_WH_PRODUCTS_KEY, JSON.stringify(products));
+    if (whProductsCount) whProductsCount.textContent = String(products.length);
+    if (!skipCloud) syncWhMetaToCloud();
+  }
+
+  function loadEntries() {
+    try {
+      var raw = localStorage.getItem(STORAGE_WH_ENTRIES_KEY);
+      if (!raw) return [];
+      var p = JSON.parse(raw);
+      return Array.isArray(p) ? p : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveEntries() {
+    localStorage.setItem(STORAGE_WH_ENTRIES_KEY, JSON.stringify(entries));
+  }
+
+  // ==================== ОБЛАКО SUPABASE + GOOGLE ТАБЛИЦА (ЛИСТ «СКЛАД») ====================
+  function loadCloudConfig() {
+    try {
+      var raw = localStorage.getItem(STORAGE_CLOUD_KEY);
+      if (!raw) return { url: DEFAULT_CLOUD.url, key: DEFAULT_CLOUD.key };
+      var parsed = JSON.parse(raw);
+      return {
+        url: (parsed && parsed.url) || DEFAULT_CLOUD.url,
+        key: (parsed && parsed.key) || DEFAULT_CLOUD.key
+      };
+    } catch (e) {
+      return { url: DEFAULT_CLOUD.url, key: DEFAULT_CLOUD.key };
+    }
+  }
+
+  function whCloudFetch(path, method, body) {
+    var cfg = loadCloudConfig();
+    if (!cfg.url || !cfg.key) return Promise.reject(new Error("no-cloud-config"));
+    var getToken =
+      window.KASSA_AUTH && window.KASSA_AUTH.ensureValidToken
+        ? window.KASSA_AUTH.ensureValidToken()
+        : Promise.resolve(cfg.key);
+
+    return getToken.then(function (authToken) {
+      var url = cfg.url.replace(/\/+$/, "") + "/rest/v1/" + path;
+      var headers = {
+        apikey: cfg.key,
+        Authorization: "Bearer " + authToken,
+        "Content-Type": "application/json"
+      };
+      if (method === "POST") {
+        headers.Prefer = "resolution=merge-duplicates,return=representation";
+      }
+      return fetch(url, {
+        method: method || "GET",
+        headers: headers,
+        body: body ? JSON.stringify(body) : undefined
+      }).then(function (res) {
+        if (!res.ok) {
+          return res.text().then(function (txt) {
+            throw new Error("HTTP " + res.status + ": " + txt);
+          });
+        }
+        if (res.status === 204) return null;
+        return res.json();
+      });
+    });
+  }
+
+  function mapWhEntryToCloud(e) {
+    return {
+      id: e.id,
+      type: e.type === "out" ? "out" : "in",
+      date: e.date || "",
+      supplier: e.supplier || "",
+      name: e.name || "",
+      boxes: parseNum(e.boxes),
+      per_box: parseNum(e.perBox),
+      price: parseNum(e.price),
+      total: Math.round(parseNum(e.total)),
+      expense: Math.round(parseNum(e.expense)),
+      comment: e.comment || "",
+      created_at: Number(e.createdAt) || Date.now()
+    };
+  }
+
+  function mapCloudToWhEntry(r) {
+    return {
+      id: r.id,
+      type: r.type === "out" ? "out" : "in",
+      date: r.date || "",
+      supplier: r.supplier || "",
+      name: r.name || "",
+      boxes: parseNum(r.boxes),
+      perBox: parseNum(r.per_box),
+      price: parseNum(r.price),
+      total: Math.round(parseNum(r.total)),
+      expense: Math.round(parseNum(r.expense)),
+      comment: r.comment || "",
+      createdAt: Number(r.created_at) || 0
+    };
+  }
+
+  function syncWhMetaToCloud() {
+    whCloudFetch("warehouse_products", "POST", {
+      id: "main",
+      data: {
+        products: products,
+        suppliers: suppliers
+      },
+      updated_at: Date.now()
+    }).catch(function () {});
+  }
+
+  function syncWhEntryToCloud(entry) {
+    if (!entry || !entry.id) return;
+    whCloudFetch("warehouse_entries", "POST", mapWhEntryToCloud(entry)).catch(function () {});
+  }
+
+  function deleteWhEntryFromCloud(entryId) {
+    if (!entryId) return;
+    whCloudFetch("warehouse_entries?id=eq." + encodeURIComponent(entryId), "DELETE").catch(function () {});
+  }
+
+  function syncWarehouseFromCloud() {
+    return Promise.all([
+      whCloudFetch("warehouse_products?id=eq.main", "GET"),
+      whCloudFetch("warehouse_entries?order=created_at.asc", "GET")
+    ])
+      .then(function (results) {
+        var metaRows = results[0] || [];
+        var entryRows = results[1] || [];
+
+        if (metaRows.length > 0 && metaRows[0].data) {
+          var meta = metaRows[0].data;
+          if (Array.isArray(meta)) {
+            products = meta.map(normalizeProduct);
+          } else if (meta && typeof meta === "object") {
+            if (Array.isArray(meta.products)) {
+              products = meta.products.map(normalizeProduct);
+            }
+            if (Array.isArray(meta.suppliers) && meta.suppliers.length) {
+              suppliers = meta.suppliers.slice();
+            }
+          }
+          saveProducts(true);
+          saveSuppliers(true);
+        } else {
+          syncWhMetaToCloud();
+        }
+
+        entries = entryRows.map(mapCloudToWhEntry);
+        saveEntries();
+        populateDropdowns();
+        renderWarehouseTable();
+      })
+      .catch(function () {
+        // Офлайн — работаем с локальным кэшем
+      });
+  }
+
+  function getGoogleSheetsUrl() {
+    var inp = document.getElementById("googleSheetsUrlInput");
+    if (inp && String(inp.value || "").trim()) {
+      return String(inp.value || "").trim();
+    }
+    try {
+      var raw = localStorage.getItem(STORAGE_SETTINGS_KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.googleSheetsUrl === "string" && parsed.googleSheetsUrl.trim()) {
+          return parsed.googleSheetsUrl.trim();
+        }
+      }
+    } catch (e) {}
+    return DEFAULT_GSHEETS_URL;
+  }
+
+  function syncWarehouseToGoogleSheets() {
+    var url = getGoogleSheetsUrl();
+    if (!url) return Promise.resolve();
+
+    var chrono = entries.slice().sort(function (a, b) {
+      var dc = String(a.date || "").localeCompare(String(b.date || ""));
+      if (dc !== 0) return dc;
+      return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0);
+    });
+
+    var totalIn = 0;
+    var totalOut = 0;
+    var totalBoxes = 0;
+    var sheetRows = chrono.map(function (it) {
+      var isOut = it.type === "out";
+      if (isOut) {
+        totalOut += parseNum(it.expense);
+      } else {
+        totalIn += parseNum(it.total);
+        totalBoxes += parseNum(it.boxes);
+      }
+      var prod = !isOut ? findProductByName(it.name) : null;
+      return {
+        date: formatDisplayDate(it.date),
+        type: isOut ? "Расход" : "Приход",
+        supplier: it.supplier || "",
+        name: it.name || "",
+        boxes: isOut ? "" : parseNum(it.boxes),
+        perBox: isOut ? "" : parseNum(it.perBox),
+        price: isOut ? "" : parseNum(it.price),
+        total: isOut ? "" : Math.round(parseNum(it.total)),
+        expense: isOut ? Math.round(parseNum(it.expense)) : "",
+        comment: it.comment || "",
+        barcodeItem: prod ? (prod.barcodeItem || "") : "",
+        barcodeBox: prod ? (prod.barcodeBox || "") : ""
+      };
+    });
+
+    if (syncWhSheetBtn) {
+      syncWhSheetBtn.textContent = "Выгрузка...";
+      syncWhSheetBtn.disabled = true;
+    }
+
+    return fetch(url, {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        type: "warehouse",
+        entries: sheetRows,
+        summary: {
+          totalIncoming: Math.round(totalIn),
+          totalExpense: Math.round(totalOut),
+          balance: Math.round(totalIn - totalOut),
+          totalBoxes: totalBoxes,
+          count: sheetRows.length
+        }
+      })
+    })
+      .then(function () {
+        if (syncWhSheetBtn) {
+          syncWhSheetBtn.textContent = "В Таблице ✓";
+          syncWhSheetBtn.disabled = false;
+          setTimeout(function () {
+            if (syncWhSheetBtn) syncWhSheetBtn.textContent = "В Таблицу";
+          }, 2500);
+        }
+      })
+      .catch(function () {
+        if (syncWhSheetBtn) {
+          syncWhSheetBtn.textContent = "В Таблицу";
+          syncWhSheetBtn.disabled = false;
+        }
+      });
+  }
+
+  function findProductByName(name) {
+    var q = String(name || "").trim().toLowerCase();
+    if (!q) return null;
+    for (var i = 0; i < products.length; i++) {
+      if (String(products[i].name || "").trim().toLowerCase() === q) {
+        return products[i];
+      }
+    }
+    return null;
+  }
+
+  function cleanBarcode(val) {
+    return String(val === undefined || val === null ? "" : val).replace(/\s+/g, "").trim();
+  }
+
+  function findProductByBarcode(code) {
+    var bc = cleanBarcode(code).toLowerCase();
+    if (!bc) return null;
+    for (var i = 0; i < products.length; i++) {
+      if (cleanBarcode(products[i].barcodeBox).toLowerCase() === bc) {
+        return { product: products[i], matchedBy: "box" };
+      }
+      if (cleanBarcode(products[i].barcodeItem).toLowerCase() === bc) {
+        return { product: products[i], matchedBy: "item" };
+      }
+    }
+    return null;
+  }
+
+  function findBarcodeConflict(code, excludeName, excludeIdx) {
+    var bc = cleanBarcode(code).toLowerCase();
+    if (!bc) return null;
+    var exName = String(excludeName || "").trim().toLowerCase();
+    for (var i = 0; i < products.length; i++) {
+      if (typeof excludeIdx === "number" && i === excludeIdx) continue;
+      if (exName && String(products[i].name || "").trim().toLowerCase() === exName) continue;
+      if (cleanBarcode(products[i].barcodeItem).toLowerCase() === bc) {
+        return { product: products[i], field: "ШК товара" };
+      }
+      if (cleanBarcode(products[i].barcodeBox).toLowerCase() === bc) {
+        return { product: products[i], field: "ШК коробки" };
+      }
+    }
+    return null;
+  }
+
+  function validateProductBarcodes(bcItem, bcBox, excludeName, excludeIdx) {
+    var itemCode = cleanBarcode(bcItem);
+    var boxCode = cleanBarcode(bcBox);
+    if (itemCode && boxCode && itemCode.toLowerCase() === boxCode.toLowerCase()) {
+      return "Штрихкод товара и штрихкод коробки не могут быть одинаковыми («" + itemCode + "»).";
+    }
+    if (itemCode) {
+      var c1 = findBarcodeConflict(itemCode, excludeName, excludeIdx);
+      if (c1) {
+        return "Штрихкод «" + itemCode + "» уже закреплён за товаром «" + c1.product.name + "» (" + c1.field + "). Один штрихкод нельзя привязать к разным товарам.";
+      }
+    }
+    if (boxCode) {
+      var c2 = findBarcodeConflict(boxCode, excludeName, excludeIdx);
+      if (c2) {
+        return "Штрихкод «" + boxCode + "» уже закреплён за товаром «" + c2.product.name + "» (" + c2.field + "). Один штрихкод нельзя привязать к разным товарам.";
+      }
+    }
+    return "";
+  }
+
+  function recordHistoryValue(historyArr, newVal, dateIso) {
+    var list = Array.isArray(historyArr) ? historyArr.slice() : [];
+    // Проверяем, есть ли уже запись с тем же значением и датой
+    for (var i = 0; i < list.length; i++) {
+      if (parseNum(list[i].value) === parseNum(newVal) && list[i].date === dateIso) {
+        return list;
+      }
+    }
+    list.unshift({ value: newVal, date: dateIso });
+    // Сортируем от самых свежих дат к старым
+    list.sort(function (a, b) {
+      return String(b.date || "").localeCompare(String(a.date || ""));
+    });
+    return list;
+  }
+
+  function populateDropdowns() {
+    var prevSup = whSupplierSelect.value;
+    var prevFilterSup = whFilterSupplierSelect.value;
+    var prevFilterProd = whFilterProductSelect.value;
+
+    // Поставщики (форма и фильтр)
+    whSupplierSelect.innerHTML = "";
+    whFilterSupplierSelect.innerHTML = '<option value="ALL">Все поставщики</option>';
+    var seenSup = {};
+    for (var s = 0; s < suppliers.length; s++) {
+      var sName = suppliers[s];
+      seenSup[sName] = true;
+      var optS = document.createElement("option");
+      optS.value = sName;
+      optS.textContent = sName;
+      whSupplierSelect.appendChild(optS);
+
+      var optFS = document.createElement("option");
+      optFS.value = sName;
+      optFS.textContent = sName;
+      whFilterSupplierSelect.appendChild(optFS);
+    }
+    for (var ei = 0; ei < entries.length; ei++) {
+      var es = String(entries[ei].supplier || "").trim();
+      if (es && !seenSup[es]) {
+        seenSup[es] = true;
+        var optExtraS = document.createElement("option");
+        optExtraS.value = es;
+        optExtraS.textContent = es;
+        whFilterSupplierSelect.appendChild(optExtraS);
+      }
+    }
+    if (prevSup && suppliers.indexOf(prevSup) !== -1) whSupplierSelect.value = prevSup;
+    if (prevFilterSup && (prevFilterSup === "ALL" || seenSup[prevFilterSup])) {
+      whFilterSupplierSelect.value = prevFilterSup;
+    }
+
+    // Фильтр товаров
+    whFilterProductSelect.innerHTML = '<option value="ALL">Все товары</option>';
+    var seenProd = {};
+    for (var p = 0; p < products.length; p++) {
+      var pn = products[p].name;
+      if (pn && !seenProd[pn]) {
+        seenProd[pn] = true;
+        var optFP = document.createElement("option");
+        optFP.value = pn;
+        optFP.textContent = pn;
+        whFilterProductSelect.appendChild(optFP);
+      }
+    }
+    for (var ep = 0; ep < entries.length; ep++) {
+      if (entries[ep].type === "in" && entries[ep].name && !seenProd[entries[ep].name]) {
+        seenProd[entries[ep].name] = true;
+        var optFPE = document.createElement("option");
+        optFPE.value = entries[ep].name;
+        optFPE.textContent = entries[ep].name;
+        whFilterProductSelect.appendChild(optFPE);
+      }
+    }
+    if (prevFilterProd && (prevFilterProd === "ALL" || seenProd[prevFilterProd])) {
+      whFilterProductSelect.value = prevFilterProd;
+    }
+
+    if (whSuppliersCount) whSuppliersCount.textContent = String(suppliers.length);
+    if (whProductsCount) whProductsCount.textContent = String(products.length);
+  }
+
+  function populateBoxesDropdown() {
+    var html = "";
+    for (var i = 1; i <= 30; i++) {
+      html += '<option value="' + i + '">' + i + " кор.</option>";
+    }
+    html += '<option value="custom">Своё...</option>';
+    whBoxesSelect.innerHTML = html;
+    whBoxesSelect.value = "1";
+  }
+
+  // Мини-календарь
+  function openWhCalendar(title, curIso, allowClear, onPick, rangeInfo) {
+    var backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+
+    var base = new Date();
+    var vYear = base.getFullYear();
+    var vMonth = base.getMonth();
+    var focusIso = curIso || (rangeInfo && (rangeInfo.from || rangeInfo.to)) || "";
+    if (focusIso) {
+      var parts = focusIso.split("-");
+      if (parts.length === 3) {
+        vYear = parseInt(parts[0], 10) || vYear;
+        vMonth = (parseInt(parts[1], 10) || (vMonth + 1)) - 1;
+      }
+    }
+
+    var datesWithEntries = {};
+    for (var i = 0; i < entries.length; i++) {
+      if (entries[i].date) datesWithEntries[entries[i].date] = true;
+    }
+
+    backdrop.innerHTML =
+      '<div class="calendar-dialog">' +
+        '<div class="modal-head">' +
+          '<span class="modal-title">' + escapeHtml(title) + "</span>" +
+          '<button type="button" class="modal-close">✕</button>' +
+        "</div>" +
+        '<div class="calendar-nav">' +
+          '<button type="button" class="calendar-nav-btn" data-cal="prev">‹</button>' +
+          '<strong class="calendar-month-label"></strong>' +
+          '<button type="button" class="calendar-nav-btn" data-cal="next">›</button>' +
+        "</div>" +
+        '<div class="calendar-weekdays">' +
+          "<span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span>" +
+        "</div>" +
+        '<div class="calendar-days-grid"></div>' +
+        '<div class="calendar-actions">' +
+          (allowClear
+            ? '<button type="button" class="btn btn-secondary" data-cal="clear">Все даты</button>'
+            : '<button type="button" class="btn btn-secondary" data-cal="close">Закрыть</button>') +
+          '<button type="button" class="btn btn-primary" data-cal="today">Сегодня</button>' +
+        "</div>" +
+      "</div>";
+
+    var label = backdrop.querySelector(".calendar-month-label");
+    var grid = backdrop.querySelector(".calendar-days-grid");
+
+    function draw() {
+      label.textContent = MONTH_NAMES_RU[vMonth] + " " + vYear;
+      var firstDay = new Date(vYear, vMonth, 1).getDay();
+      var offset = firstDay === 0 ? 6 : firstDay - 1;
+      var daysInMonth = new Date(vYear, vMonth + 1, 0).getDate();
+      var todayIso = toIsoDate(new Date());
+
+      var html = "";
+      for (var b = 0; b < offset; b++) {
+        html += '<div class="calendar-day empty"></div>';
+      }
+      for (var d = 1; d <= daysInMonth; d++) {
+        var mStr = String(vMonth + 1);
+        if (mStr.length < 2) mStr = "0" + mStr;
+        var dStr = String(d);
+        if (dStr.length < 2) dStr = "0" + dStr;
+        var iso = vYear + "-" + mStr + "-" + dStr;
+        var cls = "calendar-day";
+        if (rangeInfo && rangeInfo.from && rangeInfo.to && iso >= rangeInfo.from && iso <= rangeInfo.to) {
+          cls += " in-range";
+        }
+        if (iso === curIso || (rangeInfo && (iso === rangeInfo.from || iso === rangeInfo.to))) cls += " selected";
+        if (iso === todayIso) cls += " today";
+        if (datesWithEntries[iso]) cls += " has-orders";
+        html += '<button type="button" class="' + cls + '" data-iso="' + iso + '">' + d + "</button>";
+      }
+      grid.innerHTML = html;
+    }
+
+    backdrop.addEventListener("click", function (ev) {
+      var t = ev.target;
+      if (t === backdrop || t.classList.contains("modal-close") || t.getAttribute("data-cal") === "close") {
+        document.body.removeChild(backdrop);
+        return;
+      }
+      var act = t.getAttribute("data-cal");
+      if (act === "prev") {
+        vMonth--;
+        if (vMonth < 0) { vMonth = 11; vYear--; }
+        draw();
+      } else if (act === "next") {
+        vMonth++;
+        if (vMonth > 11) { vMonth = 0; vYear++; }
+        draw();
+      } else if (act === "clear") {
+        onPick("");
+        document.body.removeChild(backdrop);
+      } else if (act === "today") {
+        onPick(toIsoDate(new Date()));
+        document.body.removeChild(backdrop);
+      } else if (t.getAttribute("data-iso")) {
+        onPick(t.getAttribute("data-iso"));
+        document.body.removeChild(backdrop);
+      }
+    });
+
+    draw();
+    document.body.appendChild(backdrop);
+  }
+
+  function setFormMode(mode) {
+    currentMode = mode === "out" ? "out" : "in";
+    for (var i = 0; i < modeBtns.length; i++) {
+      modeBtns[i].classList.toggle("active", modeBtns[i].getAttribute("data-wh-mode") === currentMode);
+    }
+    whIncomingFields.classList.toggle("hidden", currentMode !== "in");
+    whExpenseFields.classList.toggle("hidden", currentMode !== "out");
+  }
+
+  for (var mb = 0; mb < modeBtns.length; mb++) {
+    modeBtns[mb].addEventListener("click", function () {
+      if (editingEntryId) return;
+      setFormMode(this.getAttribute("data-wh-mode"));
+    });
+  }
+
+  // Выпадающие списки истории цен и штук в упаковке с датами
+  function populateHistoryDropdowns(prod) {
+    if (!prod) {
+      whPerBoxHistorySelect.classList.add("hidden");
+      whPriceHistorySelect.classList.add("hidden");
+      whPerBoxHistorySelect.innerHTML = "";
+      whPriceHistorySelect.innerHTML = "";
+      return;
+    }
+
+    var pbHist = prod.perBoxHistory && prod.perBoxHistory.length
+      ? prod.perBoxHistory
+      : [{ value: prod.perBox, date: prod.perBoxDate }];
+    var pbHtml = '<option value="">История фасовок (' + pbHist.length + ')</option>';
+    for (var i = 0; i < pbHist.length; i++) {
+      pbHtml +=
+        '<option value="' + pbHist[i].value + '">' +
+        pbHist[i].value + " шт/кор (от " + formatDisplayDate(pbHist[i].date) + ")" +
+        "</option>";
+    }
+    whPerBoxHistorySelect.innerHTML = pbHtml;
+    whPerBoxHistorySelect.classList.remove("hidden");
+
+    var prHist = prod.priceHistory && prod.priceHistory.length
+      ? prod.priceHistory
+      : [{ value: prod.price, date: prod.priceDate }];
+    var prHtml = '<option value="">История цен (' + prHist.length + ')</option>';
+    for (var j = 0; j < prHist.length; j++) {
+      prHtml +=
+        '<option value="' + prHist[j].value + '">' +
+        formatMoney(prHist[j].value) + " (от " + formatDisplayDate(prHist[j].date) + ")" +
+        "</option>";
+    }
+    whPriceHistorySelect.innerHTML = prHtml;
+    whPriceHistorySelect.classList.remove("hidden");
+  }
+
+  whPerBoxHistorySelect.addEventListener("change", function () {
+    if (!whPerBoxHistorySelect.value) return;
+    whPerBoxInput.value = whPerBoxHistorySelect.value;
+    whPerBoxHistorySelect.value = "";
+    updateLiveSum();
+  });
+
+  whPriceHistorySelect.addEventListener("change", function () {
+    if (!whPriceHistorySelect.value) return;
+    whPriceInput.value = whPriceHistorySelect.value;
+    whPriceHistorySelect.value = "";
+    updateLiveSum();
+  });
+
+  function updateProductHints() {
+    var prod = findProductByName(whNameInput.value);
+    if (prod) {
+      whProductBadgeHint.textContent = "В базе ✓ (новая цена добавится в историю)";
+      whProductBadgeHint.style.color = "var(--brand-green-dark)";
+      whHintPerBox.textContent = prod.perBox + " шт. (" + formatDisplayDate(prod.perBoxDate) + ")";
+      whHintPrice.textContent = formatPlain(prod.price) + " ₸ (" + formatDisplayDate(prod.priceDate) + ")";
+      populateHistoryDropdowns(prod);
+    } else {
+      whProductBadgeHint.textContent = whNameInput.value.trim()
+        ? "Новый товар — сохранится в базу"
+        : "Начните вводить или выберите";
+      whProductBadgeHint.style.color = "";
+      whHintPerBox.textContent = "";
+      whHintPrice.textContent = "";
+      populateHistoryDropdowns(null);
+    }
+  }
+
+  function updateLiveSum() {
+    var boxes = Math.max(0, parseNum(whBoxesInput.value));
+    var perBox = Math.max(0, parseNum(whPerBoxInput.value));
+    var price = Math.max(0, parseNum(whPriceInput.value));
+    var totalPieces = boxes * perBox;
+    var totalSum = totalPieces * price;
+    whLivePiecesText.textContent = formatPlain(totalPieces) + " шт.";
+    whLiveSumText.textContent = formatMoney(totalSum);
+    updateProductHints();
+  }
+
+  // Автоподсказки товаров (по названию или штрихкоду товара/коробки)
+  function renderSuggestions() {
+    var q = String(whNameInput.value || "").trim().toLowerCase();
+    var matches = [];
+    for (var i = 0; i < products.length; i++) {
+      var p = products[i];
+      var matchName = !q || p.name.toLowerCase().indexOf(q) !== -1;
+      var matchItemBc = q && p.barcodeItem && p.barcodeItem.toLowerCase().indexOf(q) !== -1;
+      var matchBoxBc = q && p.barcodeBox && p.barcodeBox.toLowerCase().indexOf(q) !== -1;
+      if (matchName || matchItemBc || matchBoxBc) {
+        matches.push(p);
+      }
+      if (matches.length >= 12) break;
+    }
+
+    if (!matches.length) {
+      whSuggestList.classList.add("hidden");
+      whSuggestList.innerHTML = "";
+      return;
+    }
+
+    var html = "";
+    for (var j = 0; j < matches.length; j++) {
+      var item = matches[j];
+      var bcLine = "";
+      if (item.barcodeItem || item.barcodeBox) {
+        bcLine = '<span class="wh-bc-tags">';
+        if (item.barcodeItem) bcLine += '<span class="wh-bc-tag">Товар: ' + escapeHtml(item.barcodeItem) + "</span>";
+        if (item.barcodeBox) bcLine += '<span class="wh-bc-tag is-box">Коробка: ' + escapeHtml(item.barcodeBox) + "</span>";
+        bcLine += "</span>";
+      }
+      html +=
+        '<button type="button" class="wh-suggest-item" data-wh-pick="' + escapeHtml(item.name) + '">' +
+          "<span><strong>" + escapeHtml(item.name) + "</strong>" + bcLine + "</span>" +
+          '<span class="wh-suggest-meta">' +
+            item.perBox + " шт/кор · " + formatMoney(item.price) + " (от " + formatDisplayDate(item.priceDate) + ")" +
+          "</span>" +
+        "</button>";
+    }
+    whSuggestList.innerHTML = html;
+    whSuggestList.classList.remove("hidden");
+  }
+
+  function pickProductFromCatalog(prodName) {
+    var prod = findProductByName(prodName);
+    whNameInput.value = prod ? prod.name : prodName;
+    if (prod) {
+      whPerBoxInput.value = String(prod.perBox);
+      whPriceInput.value = String(prod.price);
+      if (whBarcodeItemInput) whBarcodeItemInput.value = prod.barcodeItem || "";
+      if (whBarcodeBoxInput) whBarcodeBoxInput.value = prod.barcodeBox || "";
+    }
+    whSuggestList.classList.add("hidden");
+    updateLiveSum();
+    whBoxesInput.focus();
+  }
+
+  whNameInput.addEventListener("focus", renderSuggestions);
+  whNameInput.addEventListener("input", function () {
+    renderSuggestions();
+    var exact = findProductByName(whNameInput.value);
+    if (exact) {
+      if (!whPerBoxInput.value) whPerBoxInput.value = String(exact.perBox);
+      if (!whPriceInput.value) whPriceInput.value = String(exact.price);
+      if (whBarcodeItemInput && !whBarcodeItemInput.value && exact.barcodeItem) {
+        whBarcodeItemInput.value = exact.barcodeItem;
+      }
+      if (whBarcodeBoxInput && !whBarcodeBoxInput.value && exact.barcodeBox) {
+        whBarcodeBoxInput.value = exact.barcodeBox;
+      }
+    }
+    updateLiveSum();
+  });
+
+  whNameInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") {
+      var val = cleanBarcode(whNameInput.value);
+      if (val && /^[0-9A-Za-z-]{6,}$/.test(val)) {
+        var found = findProductByBarcode(val);
+        if (found) {
+          e.preventDefault();
+          handleScannedBarcode(val, "lookup");
+        }
+      }
+    }
+  });
+
+  whSuggestList.addEventListener("mousedown", function (e) {
+    var btn = e.target && e.target.closest("[data-wh-pick]");
+    if (!btn) return;
+    e.preventDefault();
+    pickProductFromCatalog(btn.getAttribute("data-wh-pick"));
+  });
+
+  document.addEventListener("click", function (e) {
+    if (!whSuggestList.classList.contains("hidden")) {
+      if (e.target !== whNameInput && !whSuggestList.contains(e.target)) {
+        whSuggestList.classList.add("hidden");
+      }
+    }
+  });
+
+  whBoxesSelect.addEventListener("change", function () {
+    if (whBoxesSelect.value === "custom") {
+      whBoxesInput.focus();
+      whBoxesInput.select();
+    } else {
+      whBoxesInput.value = whBoxesSelect.value;
+      updateLiveSum();
+    }
+  });
+
+  whBoxesInput.addEventListener("input", function () {
+    var n = parseInt(whBoxesInput.value, 10);
+    whBoxesSelect.value = n >= 1 && n <= 30 ? String(n) : "custom";
+    updateLiveSum();
+  });
+
+  whPerBoxInput.addEventListener("input", updateLiveSum);
+  whPriceInput.addEventListener("input", updateLiveSum);
+
+  whDateInput.addEventListener("click", function () {
+    openWhCalendar("Дата операции", whDateInput.getAttribute("data-iso") || toIsoDate(new Date()), false, function (iso) {
+      whDateInput.setAttribute("data-iso", iso);
+      whDateInput.value = formatDisplayDate(iso);
+    });
+  });
+
+  function resetForm(keepDateAndSupplier) {
+    editingEntryId = null;
+    if (!keepDateAndSupplier || !whDateInput.getAttribute("data-iso")) {
+      var today = toIsoDate(new Date());
+      whDateInput.setAttribute("data-iso", today);
+      whDateInput.value = formatDisplayDate(today);
+    }
+    if (!keepDateAndSupplier && suppliers.length) {
+      whSupplierSelect.value = suppliers[0];
+    }
+
+    whNameInput.value = "";
+    whBoxesInput.value = "1";
+    whBoxesSelect.value = "1";
+    whPerBoxInput.value = "";
+    whPriceInput.value = "";
+    whCommentInput.value = "";
+    if (whBarcodeItemInput) {
+      whBarcodeItemInput.value = "";
+      whBarcodeItemInput.classList.remove("is-dup-error");
+    }
+    if (whBarcodeBoxInput) {
+      whBarcodeBoxInput.value = "";
+      whBarcodeBoxInput.classList.remove("is-dup-error");
+    }
+    if (whScanStatusBadge) {
+      whScanStatusBadge.classList.add("hidden");
+      whScanStatusBadge.innerHTML = "";
+    }
+
+    whExpNameInput.value = "";
+    whExpAmountInput.value = "";
+    whExpCommentInput.value = "";
+
+    whCancelEditBtn.classList.add("hidden");
+    whCancelEditExpBtn.classList.add("hidden");
+    whSubmitBtn.textContent = "+ Добавить приход";
+    whSubmitExpBtn.textContent = "− Записать расход";
+    whSuggestList.classList.add("hidden");
+    updateLiveSum();
+  }
+
+  whCancelEditBtn.addEventListener("click", function () { resetForm(true); });
+  whCancelEditExpBtn.addEventListener("click", function () { resetForm(true); });
+
+  // Сохранение операции
+  whForm.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var dateIso = whDateInput.getAttribute("data-iso") || toIsoDate(new Date());
+    var supplierName = whSupplierSelect.value || (suppliers[0] || "Не указан");
+    var existing = null;
+    if (editingEntryId) {
+      for (var k = 0; k < entries.length; k++) {
+        if (entries[k].id === editingEntryId) {
+          existing = entries[k];
+          break;
+        }
+      }
+    }
+
+    var payload;
+    if (currentMode === "in") {
+      var name = String(whNameInput.value || "").trim();
+      var boxes = Math.max(0, parseNum(whBoxesInput.value));
+      var perBox = Math.max(0, parseNum(whPerBoxInput.value));
+      var price = Math.max(0, parseNum(whPriceInput.value));
+
+      if (!name) {
+        alert("Введите название товара.");
+        whNameInput.focus();
+        return;
+      }
+      if (boxes <= 0 || perBox <= 0) {
+        alert("Укажите количество коробок и штук в коробке.");
+        return;
+      }
+
+      // Защита от дубля штрихкодов
+      var bcItem = whBarcodeItemInput ? cleanBarcode(whBarcodeItemInput.value) : "";
+      var bcBox = whBarcodeBoxInput ? cleanBarcode(whBarcodeBoxInput.value) : "";
+      var dupErr = validateProductBarcodes(bcItem, bcBox, name);
+      if (dupErr) {
+        alert(dupErr);
+        showScanStatus("error", "⚠ " + escapeHtml(dupErr));
+        return;
+      }
+
+      // Автоматически сохраняем товар и обновляем историю цен, фасовок и штрихкоды
+      var prod = findProductByName(name);
+      if (!prod) {
+        products.push(normalizeProduct({
+          name: name,
+          perBox: perBox,
+          perBoxDate: dateIso,
+          perBoxHistory: [{ value: perBox, date: dateIso }],
+          price: price,
+          priceDate: dateIso,
+          priceHistory: [{ value: price, date: dateIso }],
+          barcodeItem: bcItem,
+          barcodeBox: bcBox
+        }));
+        saveProducts();
+      } else {
+        prod.perBoxHistory = recordHistoryValue(prod.perBoxHistory, perBox, dateIso);
+        prod.priceHistory = recordHistoryValue(prod.priceHistory, price, dateIso);
+        if (prod.perBoxHistory.length) {
+          prod.perBox = prod.perBoxHistory[0].value;
+          prod.perBoxDate = prod.perBoxHistory[0].date;
+        }
+        if (prod.priceHistory.length) {
+          prod.price = prod.priceHistory[0].value;
+          prod.priceDate = prod.priceHistory[0].date;
+        }
+        if (bcItem) prod.barcodeItem = bcItem;
+        if (bcBox) prod.barcodeBox = bcBox;
+        saveProducts();
+      }
+
+      var total = Math.round(boxes * perBox * price);
+      payload = {
+        id: editingEntryId || ("wh_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
+        type: "in",
+        date: dateIso,
+        supplier: supplierName,
+        name: name,
+        boxes: boxes,
+        perBox: perBox,
+        price: price,
+        total: total,
+        expense: 0,
+        comment: String(whCommentInput.value || "").trim(),
+        createdAt: existing ? existing.createdAt : Date.now()
+      };
+    } else {
+      var expName = String(whExpNameInput.value || "").trim() || "Оплата поставщику";
+      var expAmount = Math.max(0, parseNum(whExpAmountInput.value));
+      if (expAmount <= 0) {
+        alert("Введите сумму расхода / оплаты.");
+        whExpAmountInput.focus();
+        return;
+      }
+      payload = {
+        id: editingEntryId || ("wh_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
+        type: "out",
+        date: dateIso,
+        supplier: supplierName,
+        name: expName,
+        boxes: 0,
+        perBox: 0,
+        price: 0,
+        total: 0,
+        expense: Math.round(expAmount),
+        comment: String(whExpCommentInput.value || "").trim(),
+        createdAt: existing ? existing.createdAt : Date.now()
+      };
+    }
+
+    if (editingEntryId) {
+      for (var i = 0; i < entries.length; i++) {
+        if (entries[i].id === editingEntryId) {
+          entries[i] = payload;
+          break;
+        }
+      }
+    } else {
+      entries.push(payload);
+    }
+
+    saveEntries();
+    syncWhEntryToCloud(payload);
+    syncWarehouseToGoogleSheets();
+    populateDropdowns();
+    resetForm(true);
+    renderWarehouseTable();
+  });
+
+  // Фильтры таблицы (диапазон дат с / по)
+  function updateFilterDateUI() {
+    if (whFilterDateFromIso) {
+      whFilterDateFromLabel.textContent = "с " + formatDisplayDate(whFilterDateFromIso);
+      whFilterDateFromBtn.classList.add("is-active");
+      whFilterDateFromClearBtn.classList.remove("hidden");
+    } else {
+      whFilterDateFromLabel.textContent = "С даты";
+      whFilterDateFromBtn.classList.remove("is-active");
+      whFilterDateFromClearBtn.classList.add("hidden");
+    }
+
+    if (whFilterDateToIso) {
+      whFilterDateToLabel.textContent = "по " + formatDisplayDate(whFilterDateToIso);
+      whFilterDateToBtn.classList.add("is-active");
+      whFilterDateToClearBtn.classList.remove("hidden");
+    } else {
+      whFilterDateToLabel.textContent = "По дату";
+      whFilterDateToBtn.classList.remove("is-active");
+      whFilterDateToClearBtn.classList.add("hidden");
+    }
+  }
+
+  whFilterDateFromBtn.addEventListener("click", function () {
+    openWhCalendar(
+      "Период: дата начала (с)",
+      whFilterDateFromIso,
+      true,
+      function (iso) {
+        whFilterDateFromIso = iso || "";
+        if (whFilterDateFromIso && whFilterDateToIso && whFilterDateFromIso > whFilterDateToIso) {
+          var tmp = whFilterDateFromIso;
+          whFilterDateFromIso = whFilterDateToIso;
+          whFilterDateToIso = tmp;
+        }
+        updateFilterDateUI();
+        renderWarehouseTable();
+      },
+      { from: whFilterDateFromIso, to: whFilterDateToIso }
+    );
+  });
+
+  whFilterDateFromClearBtn.addEventListener("click", function () {
+    whFilterDateFromIso = "";
+    updateFilterDateUI();
+    renderWarehouseTable();
+  });
+
+  whFilterDateToBtn.addEventListener("click", function () {
+    openWhCalendar(
+      "Период: дата окончания (по)",
+      whFilterDateToIso,
+      true,
+      function (iso) {
+        whFilterDateToIso = iso || "";
+        if (whFilterDateFromIso && whFilterDateToIso && whFilterDateFromIso > whFilterDateToIso) {
+          var tmp = whFilterDateFromIso;
+          whFilterDateFromIso = whFilterDateToIso;
+          whFilterDateToIso = tmp;
+        }
+        updateFilterDateUI();
+        renderWarehouseTable();
+      },
+      { from: whFilterDateFromIso, to: whFilterDateToIso }
+    );
+  });
+
+  whFilterDateToClearBtn.addEventListener("click", function () {
+    whFilterDateToIso = "";
+    updateFilterDateUI();
+    renderWarehouseTable();
+  });
+
+  whSearchInput.addEventListener("input", renderWarehouseTable);
+  whFilterSupplierSelect.addEventListener("change", renderWarehouseTable);
+  whFilterProductSelect.addEventListener("change", renderWarehouseTable);
+  whFilterTypeSelect.addEventListener("change", renderWarehouseTable);
+
+  // Сортировка по каждому столбцу
+  function updateSortHeadersUI() {
+    if (!warehouseTable) return;
+    var ths = warehouseTable.querySelectorAll("th[data-wh-sort]");
+    for (var i = 0; i < ths.length; i++) {
+      var key = ths[i].getAttribute("data-wh-sort");
+      var arrow = ths[i].querySelector(".sort-arrow");
+      if (key === sortKey) {
+        ths[i].classList.add("is-sorted");
+        if (arrow) arrow.textContent = sortDir === "asc" ? "▲" : "▼";
+      } else {
+        ths[i].classList.remove("is-sorted");
+        if (arrow) arrow.textContent = "";
+      }
+    }
+  }
+
+  function getSortVal(item, key) {
+    if (key === "date") return item.date || "";
+    if (key === "supplier") return String(item.supplier || "").toLowerCase();
+    if (key === "name") return String(item.name || "").toLowerCase();
+    if (key === "boxes") return parseNum(item.boxes);
+    if (key === "perBox") return parseNum(item.perBox);
+    if (key === "price") return parseNum(item.price);
+    if (key === "total") return parseNum(item.total);
+    if (key === "expense") return parseNum(item.expense);
+    if (key === "comment") return String(item.comment || "").toLowerCase();
+    return item.date || "";
+  }
+
+  if (warehouseTable) {
+    var sortThs = warehouseTable.querySelectorAll("th[data-wh-sort]");
+    for (var st = 0; st < sortThs.length; st++) {
+      sortThs[st].addEventListener("click", function () {
+        var clicked = this.getAttribute("data-wh-sort");
+        if (!clicked) return;
+        if (sortKey === clicked) {
+          sortDir = sortDir === "asc" ? "desc" : "asc";
+        } else {
+          sortKey = clicked;
+          sortDir = "asc";
+        }
+        renderWarehouseTable();
+      });
+    }
+  }
+
+  // Клик по поставщику в верхнем своде — сразу фильтрует таблицу по нему (повторный клик сбрасывает)
+  if (whBySupplierList) {
+    whBySupplierList.addEventListener("click", function (e) {
+      var row = e.target && e.target.closest("[data-sup-filter]");
+      if (!row) return;
+      var sup = row.getAttribute("data-sup-filter");
+      whFilterSupplierSelect.value = whFilterSupplierSelect.value === sup ? "ALL" : sup;
+      renderWarehouseTable();
+    });
+  }
+
+  // Отрисовка KPI, свода по поставщикам и таблицы
+  function renderWarehouseTable() {
+    updateSortHeadersUI();
+
+    var allIn = 0;
+    var allOut = 0;
+    var allBoxes = 0;
+    var bySupplier = {};
+
+    for (var a = 0; a < entries.length; a++) {
+      var e = entries[a];
+      var supKey = String(e.supplier || "Без поставщика").trim() || "Без поставщика";
+      if (!bySupplier[supKey]) bySupplier[supKey] = { inSum: 0, outSum: 0, boxes: 0 };
+
+      if (e.type === "out") {
+        var ex = parseNum(e.expense);
+        allOut += ex;
+        bySupplier[supKey].outSum += ex;
+      } else {
+        var sm = parseNum(e.total);
+        var bx = parseNum(e.boxes);
+        allIn += sm;
+        allBoxes += bx;
+        bySupplier[supKey].inSum += sm;
+        bySupplier[supKey].boxes += bx;
+      }
+    }
+
+    var debt = allIn - allOut;
+    whKpiIncoming.textContent = formatMoney(allIn);
+    whKpiExpense.textContent = formatMoney(allOut);
+    whKpiDebt.textContent = (debt < 0 ? "−" : "") + formatMoney(Math.abs(debt));
+    if (whKpiDebtCard) {
+      whKpiDebtCard.classList.remove("kpi-pill-expense", "kpi-pill-green", "kpi-pill-primary");
+      whKpiDebtCard.classList.add(debt > 0 ? "kpi-pill-expense" : "kpi-pill-green");
+    }
+    whKpiCount.textContent = entries.length + " зап. / " + formatPlain(allBoxes) + " кор.";
+
+    // Свод по поставщикам
+    if (whBySupplierList) {
+      var supKeys = Object.keys(bySupplier).sort(function (x, y) {
+        return bySupplier[y].inSum - bySupplier[x].inSum;
+      });
+      if (!supKeys.length) {
+        whBySupplierList.innerHTML = '<div class="muted-text">Нет операций по поставщикам.</div>';
+      } else {
+        var supHtml = "";
+        for (var sk = 0; sk < supKeys.length; sk++) {
+          var sName = supKeys[sk];
+          var stObj = bySupplier[sName];
+          var bal = stObj.inSum - stObj.outSum;
+          var balCls = bal > 0 ? "wh-sup-bal-debt" : "wh-sup-bal-ok";
+          supHtml +=
+            '<div class="mini-summary-row wh-sup-summary-row" data-sup-filter="' + escapeHtml(sName) + '" title="Нажмите, чтобы отфильтровать таблицу по этому поставщику">' +
+              '<span class="mini-summary-name">' + escapeHtml(sName) + "</span>" +
+              '<strong class="mini-summary-val">' +
+                "Приход: " + formatMoney(stObj.inSum) +
+                " · Расход: " + formatMoney(stObj.outSum) +
+                ' · <span class="' + balCls + '">Итог: ' + (bal < 0 ? "−" : "") + formatMoney(Math.abs(bal)) + "</span>" +
+              "</strong>" +
+            "</div>";
+        }
+        whBySupplierList.innerHTML = supHtml;
+      }
+    }
+
+    // Фильтрация
+    var q = String(whSearchInput.value || "").trim().toLowerCase();
+    var fSup = whFilterSupplierSelect.value || "ALL";
+    var fProd = whFilterProductSelect.value || "ALL";
+    var fType = whFilterTypeSelect.value || "all";
+
+    var filtered = entries.filter(function (item) {
+      if (whFilterDateFromIso && (!item.date || item.date < whFilterDateFromIso)) return false;
+      if (whFilterDateToIso && (!item.date || item.date > whFilterDateToIso)) return false;
+      if (fSup !== "ALL" && (item.supplier || "") !== fSup) return false;
+      if (fProd !== "ALL" && (item.type !== "in" || item.name !== fProd)) return false;
+      if (fType !== "all" && item.type !== fType) return false;
+      if (q) {
+        var linkedProd = item.type === "in" ? findProductByName(item.name) : null;
+        var hay = [
+          item.name,
+          item.supplier,
+          item.comment,
+          formatDisplayDate(item.date),
+          linkedProd ? linkedProd.barcodeItem : "",
+          linkedProd ? linkedProd.barcodeBox : ""
+        ].join(" ").toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+
+    filtered.sort(function (x, y) {
+      var vx = getSortVal(x, sortKey);
+      var vy = getSortVal(y, sortKey);
+      var cmp = 0;
+      if (typeof vx === "number" && typeof vy === "number") {
+        cmp = vx - vy;
+      } else {
+        cmp = String(vx).localeCompare(String(vy), "ru");
+      }
+      if (cmp === 0) cmp = (Number(x.createdAt) || 0) - (Number(y.createdAt) || 0);
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+
+    if (!filtered.length) {
+      warehouseTableBody.innerHTML =
+        '<tr><td colspan="10" class="empty-state">Записи не найдены. Измените фильтры или добавьте операцию выше.</td></tr>';
+      warehouseTableFoot.innerHTML = "";
+      return;
+    }
+
+    var fInSum = 0;
+    var fOutSum = 0;
+    var fBoxes = 0;
+    var html = "";
+
+    for (var i = 0; i < filtered.length; i++) {
+      var item = filtered[i];
+      if (item.type === "out") {
+        fOutSum += parseNum(item.expense);
+        html +=
+          '<tr class="wh-row-out">' +
+            '<td style="white-space: nowrap;"><strong>' + escapeHtml(formatDisplayDate(item.date)) + "</strong></td>" +
+            "<td><strong>" + escapeHtml(item.supplier || "—") + "</strong></td>" +
+            "<td><strong>" + escapeHtml(item.name) + '</strong><span class="cell-sub">Расход / Оплата</span></td>' +
+            '<td class="num muted-text">—</td>' +
+            '<td class="num muted-text">—</td>' +
+            '<td class="num muted-text">—</td>' +
+            '<td class="num col-total muted-text">—</td>' +
+            '<td class="num wh-out-sum">' + formatMoney(item.expense) + "</td>" +
+            "<td>" + escapeHtml(item.comment || "") + "</td>" +
+            '<td class="wh-actions-td">' +
+              '<div class="row-actions-group">' +
+                '<button type="button" class="row-edit-btn wh-icon-btn" data-wh-edit="' + escapeHtml(item.id) + '" title="Редактировать">✎</button>' +
+                '<button type="button" class="row-delete-btn wh-icon-btn" data-wh-del="' + escapeHtml(item.id) + '" title="Удалить">✕</button>' +
+              "</div>" +
+            "</td>" +
+          "</tr>";
+      } else {
+        fInSum += parseNum(item.total);
+        fBoxes += parseNum(item.boxes);
+        var prod = findProductByName(item.name);
+        var basePriceHint = "";
+        var priceCls = "";
+        if (prod) {
+          basePriceHint = '<span class="cell-sub">База: ' + formatPlain(prod.price) + " ₸ (" + formatDisplayDate(prod.priceDate) + ")</span>";
+          if (parseNum(item.price) !== parseNum(prod.price)) {
+            priceCls = " wh-price-diff";
+          }
+        }
+        html +=
+          '<tr class="wh-row-in">' +
+            '<td style="white-space: nowrap;"><strong>' + escapeHtml(formatDisplayDate(item.date)) + "</strong></td>" +
+            "<td><strong>" + escapeHtml(item.supplier || "—") + "</strong></td>" +
+            "<td><strong>" + escapeHtml(item.name) + "</strong></td>" +
+            '<td class="num"><strong>' + formatPlain(item.boxes) + "</strong></td>" +
+            '<td class="num">' + formatPlain(item.perBox) + "</td>" +
+            '<td class="num' + priceCls + '">' + formatPlain(item.price) + " ₸" + basePriceHint + "</td>" +
+            '<td class="num col-total">' + formatMoney(item.total) + "</td>" +
+            '<td class="num muted-text">—</td>' +
+            "<td>" + escapeHtml(item.comment || "") + "</td>" +
+            '<td class="wh-actions-td">' +
+              '<div class="row-actions-group">' +
+                '<button type="button" class="row-edit-btn wh-icon-btn" data-wh-edit="' + escapeHtml(item.id) + '" title="Редактировать">✎</button>' +
+                '<button type="button" class="row-delete-btn wh-icon-btn" data-wh-del="' + escapeHtml(item.id) + '" title="Удалить">✕</button>' +
+              "</div>" +
+            "</td>" +
+          "</tr>";
+      }
+    }
+
+    warehouseTableBody.innerHTML = html;
+
+    var fBal = fInSum - fOutSum;
+    warehouseTableFoot.innerHTML =
+      '<tr class="orders-tfoot-row">' +
+        '<td colspan="3">ИТОГО (' + filtered.length + " зап.)</td>" +
+        '<td class="num">' + formatPlain(fBoxes) + " кор.</td>" +
+        '<td colspan="2"></td>' +
+        '<td class="num col-total">' + formatMoney(fInSum) + "</td>" +
+        '<td class="num wh-out-sum">' + formatMoney(fOutSum) + "</td>" +
+        '<td colspan="2" class="num">Баланс: ' + (fBal < 0 ? "−" : "") + formatMoney(Math.abs(fBal)) + "</td>" +
+      "</tr>";
+  }
+
+  // Редактирование и удаление записей таблицы
+  warehouseTableBody.addEventListener("click", function (e) {
+    var editId = e.target && e.target.getAttribute("data-wh-edit");
+    if (editId) {
+      for (var i = 0; i < entries.length; i++) {
+        if (entries[i].id === editId) {
+          var it = entries[i];
+          editingEntryId = it.id;
+          whDateInput.setAttribute("data-iso", it.date || toIsoDate(new Date()));
+          whDateInput.value = formatDisplayDate(it.date || toIsoDate(new Date()));
+          if (it.supplier) {
+            if (suppliers.indexOf(it.supplier) === -1) {
+              var optS = document.createElement("option");
+              optS.value = it.supplier;
+              optS.textContent = it.supplier;
+              whSupplierSelect.appendChild(optS);
+            }
+            whSupplierSelect.value = it.supplier;
+          }
+          setFormMode(it.type === "out" ? "out" : "in");
+
+          if (it.type === "out") {
+            whExpNameInput.value = it.name || "";
+            whExpAmountInput.value = String(it.expense || 0);
+            whExpCommentInput.value = it.comment || "";
+            whCancelEditExpBtn.classList.remove("hidden");
+            whSubmitExpBtn.textContent = "Обновить расход";
+          } else {
+            whNameInput.value = it.name || "";
+            whBoxesInput.value = String(it.boxes || 1);
+            whBoxesSelect.value = it.boxes >= 1 && it.boxes <= 30 ? String(it.boxes) : "custom";
+            var editProd = findProductByName(it.name);
+            if (whBarcodeItemInput) whBarcodeItemInput.value = editProd ? (editProd.barcodeItem || "") : "";
+            if (whBarcodeBoxInput) whBarcodeBoxInput.value = editProd ? (editProd.barcodeBox || "") : "";
+            whPerBoxInput.value = String(it.perBox || "");
+            whPriceInput.value = String(it.price || "");
+            whCommentInput.value = it.comment || "";
+            whCancelEditBtn.classList.remove("hidden");
+            whSubmitBtn.textContent = "Обновить приход";
+            updateLiveSum();
+          }
+          window.scrollTo({ top: 0, behavior: "smooth" });
+          break;
+        }
+      }
+      return;
+    }
+
+    var delId = e.target && e.target.getAttribute("data-wh-del");
+    if (delId) {
+      if (!confirm("Удалить эту запись из складского учёта?")) return;
+      entries = entries.filter(function (x) { return x.id !== delId; });
+      saveEntries();
+      deleteWhEntryFromCloud(delId);
+      syncWarehouseToGoogleSheets();
+      populateDropdowns();
+      renderWarehouseTable();
+    }
+  });
+
+  if (syncWhSheetBtn) {
+    syncWhSheetBtn.addEventListener("click", function () {
+      syncWarehouseToGoogleSheets();
+    });
+  }
+
+  if (refreshCloudBtn) {
+    refreshCloudBtn.addEventListener("click", function () {
+      syncWarehouseFromCloud();
+    });
+  }
+
+  if (whResetFiltersBtn) {
+    whResetFiltersBtn.addEventListener("click", function () {
+      whSearchInput.value = "";
+      whFilterDateFromIso = "";
+      whFilterDateToIso = "";
+      updateFilterDateUI();
+      whFilterSupplierSelect.value = "ALL";
+      whFilterProductSelect.value = "ALL";
+      whFilterTypeSelect.value = "all";
+      renderWarehouseTable();
+    });
+  }
+
+  // ==================== МОДАЛКА ПОСТАВЩИКОВ ====================
+  function renderSuppliersModal() {
+    var html = "";
+    for (var i = 0; i < suppliers.length; i++) {
+      var sName = suppliers[i];
+      if (editingSupIdx === i) {
+        html +=
+          '<div class="crud-item crud-item-editing">' +
+            '<div class="crud-edit-fields">' +
+              '<input type="text" class="ui-input" id="whSupEditInput" value="' + escapeHtml(sName) + '">' +
+            "</div>" +
+            '<div class="crud-btns">' +
+              '<button type="button" class="crud-btn" style="background: var(--brand-green-dark); color:#fff; border-color: var(--brand-green-dark);" data-whs-save="' + i + '">Сохранить</button>' +
+              '<button type="button" class="crud-btn" data-whs-cancel="1">Отмена</button>' +
+            "</div>" +
+          "</div>";
+      } else {
+        html +=
+          '<div class="crud-item">' +
+            '<span class="crud-name">' + escapeHtml(sName) + "</span>" +
+            '<div class="crud-btns">' +
+              '<button type="button" class="crud-btn" data-whs-edit="' + i + '">Изменить</button>' +
+              '<button type="button" class="crud-btn crud-btn-del" data-whs-del="' + i + '">Удалить</button>' +
+            "</div>" +
+          "</div>";
+      }
+    }
+    whSuppliersList.innerHTML = html || '<div class="empty-state">Список поставщиков пуст.</div>';
+  }
+
+  function openSuppliersModal() {
+    editingSupIdx = null;
+    renderSuppliersModal();
+    whSuppliersModal.classList.remove("hidden");
+  }
+
+  if (openWhSuppliersBtn) openWhSuppliersBtn.addEventListener("click", openSuppliersModal);
+  if (whEditSuppliersInlineBtn) whEditSuppliersInlineBtn.addEventListener("click", openSuppliersModal);
+  whSuppliersCloseBtn.addEventListener("click", function () { whSuppliersModal.classList.add("hidden"); });
+  whSuppliersModal.addEventListener("click", function (e) {
+    if (e.target === whSuppliersModal) whSuppliersModal.classList.add("hidden");
+  });
+
+  whSupAddBtn.addEventListener("click", function () {
+    var name = String(whSupAddNameInput.value || "").trim();
+    if (!name) { whSupAddNameInput.focus(); return; }
+    if (suppliers.indexOf(name) !== -1) {
+      alert("Такой поставщик уже есть.");
+      return;
+    }
+    suppliers.push(name);
+    whSupAddNameInput.value = "";
+    saveSuppliers();
+    populateDropdowns();
+    renderSuppliersModal();
+  });
+
+  whSuppliersList.addEventListener("click", function (e) {
+    var t = e.target;
+    if (!t) return;
+    var editIdx = t.getAttribute("data-whs-edit");
+    if (editIdx !== null && editIdx !== undefined) {
+      editingSupIdx = parseInt(editIdx, 10);
+      renderSuppliersModal();
+      return;
+    }
+    if (t.getAttribute("data-whs-cancel")) {
+      editingSupIdx = null;
+      renderSuppliersModal();
+      return;
+    }
+    var saveIdx = t.getAttribute("data-whs-save");
+    if (saveIdx !== null && saveIdx !== undefined) {
+      var idx = parseInt(saveIdx, 10);
+      var newName = String(document.getElementById("whSupEditInput").value || "").trim();
+      if (!newName) return;
+      var oldName = suppliers[idx];
+      suppliers[idx] = newName;
+      if (oldName !== newName) {
+        var changedSup = false;
+        for (var j = 0; j < entries.length; j++) {
+          if (entries[j].supplier === oldName) {
+            entries[j].supplier = newName;
+            syncWhEntryToCloud(entries[j]);
+            changedSup = true;
+          }
+        }
+        saveEntries();
+        if (changedSup) syncWarehouseToGoogleSheets();
+      }
+      editingSupIdx = null;
+      saveSuppliers();
+      populateDropdowns();
+      renderSuppliersModal();
+      renderWarehouseTable();
+      return;
+    }
+    var delIdx = t.getAttribute("data-whs-del");
+    if (delIdx !== null && delIdx !== undefined) {
+      if (suppliers.length <= 1) {
+        alert("Должен остаться хотя бы один поставщик.");
+        return;
+      }
+      var di = parseInt(delIdx, 10);
+      if (!confirm("Удалить поставщика «" + suppliers[di] + "»?")) return;
+      suppliers.splice(di, 1);
+      editingSupIdx = null;
+      saveSuppliers();
+      populateDropdowns();
+      renderSuppliersModal();
+    }
+  });
+
+  // ==================== МОДАЛКА БАЗЫ ТОВАРОВ ====================
+  function renderProductsModal() {
+    var q = String(whProdSearchInput.value || "").trim().toLowerCase();
+    var html = "";
+    var shown = 0;
+    for (var i = 0; i < products.length; i++) {
+      var p = products[i];
+      if (q) {
+        var pHay = [p.name, p.barcodeItem || "", p.barcodeBox || ""].join(" ").toLowerCase();
+        if (pHay.indexOf(q) === -1) continue;
+      }
+      shown++;
+      if (editingProdIdx === i) {
+        html +=
+          '<div class="crud-item crud-item-editing" style="flex-direction: column; align-items: stretch; gap: 8px;">' +
+            '<div class="crud-edit-fields">' +
+              '<input type="text" class="ui-input" id="whProdEditName" value="' + escapeHtml(p.name) + '" style="flex:1;" placeholder="Название">' +
+              '<input type="number" class="ui-input" id="whProdEditPerBox" value="' + p.perBox + '" style="width:76px;" min="1" placeholder="Шт">' +
+              '<input type="number" class="ui-input" id="whProdEditPrice" value="' + p.price + '" style="width:96px;" min="0" placeholder="Цена">' +
+            "</div>" +
+            '<div class="crud-edit-fields">' +
+              '<div class="wh-barcode-input-wrap" style="flex:1;">' +
+                '<input type="text" class="ui-input wh-barcode-input" id="whProdEditBarcodeItem" value="' + escapeHtml(p.barcodeItem || "") + '" inputmode="numeric" placeholder="Штрихкод товара">' +
+                '<button type="button" class="wh-mini-scan-btn" data-whp-scan="editItem" title="Сканировать штрихкод товара">⌁</button>' +
+              "</div>" +
+              '<div class="wh-barcode-input-wrap" style="flex:1;">' +
+                '<input type="text" class="ui-input wh-barcode-input" id="whProdEditBarcodeBox" value="' + escapeHtml(p.barcodeBox || "") + '" inputmode="numeric" placeholder="Штрихкод коробки">' +
+                '<button type="button" class="wh-mini-scan-btn" data-whp-scan="editBox" title="Сканировать штрихкод коробки">⌁</button>' +
+              "</div>" +
+              '<div class="crud-btns">' +
+                '<button type="button" class="crud-btn" style="background: var(--brand-green-dark); color:#fff; border-color: var(--brand-green-dark);" data-whp-save="' + i + '">Сохранить</button>' +
+                '<button type="button" class="crud-btn" data-whp-cancel="1">Отмена</button>' +
+              "</div>" +
+            "</div>" +
+          "</div>";
+      } else {
+        var histNote = p.priceHistory && p.priceHistory.length > 1
+          ? " · истор. цен: " + p.priceHistory.length
+          : "";
+        var bcTags = "";
+        if (p.barcodeItem || p.barcodeBox) {
+          bcTags = '<div class="wh-bc-tags">';
+          if (p.barcodeItem) bcTags += '<span class="wh-bc-tag">Товар: ' + escapeHtml(p.barcodeItem) + "</span>";
+          if (p.barcodeBox) bcTags += '<span class="wh-bc-tag is-box">Коробка: ' + escapeHtml(p.barcodeBox) + "</span>";
+          bcTags += "</div>";
+        }
+        html +=
+          '<div class="crud-item">' +
+            '<span class="crud-name">' +
+              escapeHtml(p.name) +
+              '<span class="cell-sub" style="margin-top:2px;">' +
+                p.perBox + " шт/кор (от " + formatDisplayDate(p.perBoxDate) + ") · " +
+                formatMoney(p.price) + " (от " + formatDisplayDate(p.priceDate) + ")" + histNote +
+              "</span>" +
+              bcTags +
+            "</span>" +
+            '<div class="crud-btns">' +
+              '<button type="button" class="crud-btn" data-whp-edit="' + i + '">Изменить</button>' +
+              '<button type="button" class="crud-btn crud-btn-del" data-whp-del="' + i + '">Удалить</button>' +
+            "</div>" +
+          "</div>";
+      }
+    }
+    whProductsList.innerHTML = shown
+      ? html
+      : '<div class="empty-state">Товаров пока нет. Добавьте выше или при вводе прихода.</div>';
+  }
+
+  openWhProductsBtn.addEventListener("click", function () {
+    editingProdIdx = null;
+    whProdSearchInput.value = "";
+    renderProductsModal();
+    whProductsModal.classList.remove("hidden");
+  });
+
+  whProductsCloseBtn.addEventListener("click", function () {
+    whProductsModal.classList.add("hidden");
+  });
+
+  whProductsModal.addEventListener("click", function (e) {
+    if (e.target === whProductsModal) whProductsModal.classList.add("hidden");
+  });
+
+  whProdSearchInput.addEventListener("input", renderProductsModal);
+
+  whProdAddBtn.addEventListener("click", function () {
+    var name = String(whProdAddNameInput.value || "").trim();
+    var perBox = Math.max(1, parseNum(whProdAddPerBoxInput.value));
+    var price = Math.max(0, parseNum(whProdAddPriceInput.value));
+    var bcItem = whProdAddBarcodeItemInput ? cleanBarcode(whProdAddBarcodeItemInput.value) : "";
+    var bcBox = whProdAddBarcodeBoxInput ? cleanBarcode(whProdAddBarcodeBoxInput.value) : "";
+    if (!name) { whProdAddNameInput.focus(); return; }
+    if (findProductByName(name)) {
+      alert("Товар с таким названием уже есть в базе.");
+      return;
+    }
+    var addDupErr = validateProductBarcodes(bcItem, bcBox, name);
+    if (addDupErr) {
+      alert(addDupErr);
+      return;
+    }
+    var today = toIsoDate(new Date());
+    products.push(normalizeProduct({
+      name: name,
+      perBox: perBox,
+      perBoxDate: today,
+      perBoxHistory: [{ value: perBox, date: today }],
+      price: price,
+      priceDate: today,
+      priceHistory: [{ value: price, date: today }],
+      barcodeItem: bcItem,
+      barcodeBox: bcBox
+    }));
+    whProdAddNameInput.value = "";
+    whProdAddPerBoxInput.value = "";
+    whProdAddPriceInput.value = "";
+    if (whProdAddBarcodeItemInput) whProdAddBarcodeItemInput.value = "";
+    if (whProdAddBarcodeBoxInput) whProdAddBarcodeBoxInput.value = "";
+    saveProducts();
+    populateDropdowns();
+    renderProductsModal();
+  });
+
+  whProductsList.addEventListener("click", function (e) {
+    var t = e.target;
+    if (!t) return;
+    var scanTarget = t.getAttribute("data-whp-scan");
+    if (scanTarget === "editItem") {
+      openScannerModal("Сканировать штрихкод товара", function (code) {
+        var el = document.getElementById("whProdEditBarcodeItem");
+        if (el) el.value = cleanBarcode(code);
+      });
+      return;
+    }
+    if (scanTarget === "editBox") {
+      openScannerModal("Сканировать штрихкод коробки", function (code) {
+        var el = document.getElementById("whProdEditBarcodeBox");
+        if (el) el.value = cleanBarcode(code);
+      });
+      return;
+    }
+    var editIdx = t.getAttribute("data-whp-edit");
+    if (editIdx !== null && editIdx !== undefined) {
+      editingProdIdx = parseInt(editIdx, 10);
+      renderProductsModal();
+      return;
+    }
+    if (t.getAttribute("data-whp-cancel")) {
+      editingProdIdx = null;
+      renderProductsModal();
+      return;
+    }
+    var saveIdx = t.getAttribute("data-whp-save");
+    if (saveIdx !== null && saveIdx !== undefined) {
+      var idx = parseInt(saveIdx, 10);
+      var newName = String(document.getElementById("whProdEditName").value || "").trim();
+      var newPerBox = Math.max(1, parseNum(document.getElementById("whProdEditPerBox").value));
+      var newPrice = Math.max(0, parseNum(document.getElementById("whProdEditPrice").value));
+      var elItem = document.getElementById("whProdEditBarcodeItem");
+      var elBox = document.getElementById("whProdEditBarcodeBox");
+      if (!newName) return;
+      var newBcItem = elItem ? cleanBarcode(elItem.value) : (products[idx].barcodeItem || "");
+      var newBcBox = elBox ? cleanBarcode(elBox.value) : (products[idx].barcodeBox || "");
+      var editDupErr = validateProductBarcodes(newBcItem, newBcBox, "", idx);
+      if (editDupErr) {
+        alert(editDupErr);
+        return;
+      }
+      var today = toIsoDate(new Date());
+      var oldP = products[idx];
+      oldP.name = newName;
+      oldP.perBoxHistory = recordHistoryValue(oldP.perBoxHistory, newPerBox, today);
+      oldP.priceHistory = recordHistoryValue(oldP.priceHistory, newPrice, today);
+      oldP.perBox = newPerBox;
+      oldP.perBoxDate = today;
+      oldP.price = newPrice;
+      oldP.priceDate = today;
+      oldP.barcodeItem = newBcItem;
+      oldP.barcodeBox = newBcBox;
+      editingProdIdx = null;
+      saveProducts();
+      populateDropdowns();
+      renderProductsModal();
+      renderWarehouseTable();
+      return;
+    }
+    var delIdx = t.getAttribute("data-whp-del");
+    if (delIdx !== null && delIdx !== undefined) {
+      var di = parseInt(delIdx, 10);
+      if (!confirm("Удалить «" + products[di].name + "» из базы товаров?")) return;
+      products.splice(di, 1);
+      editingProdIdx = null;
+      saveProducts();
+      populateDropdowns();
+      renderProductsModal();
+      renderWarehouseTable();
+    }
+  });
+
+  // ==================== СКАНЕР ШТРИХКОДОВ (КАМЕРА + USB/BT + ФОТО + ПОТОК) ====================
+  function setStreamMode(val) {
+    streamScanEnabled = !!val;
+    if (whStreamScanToggle) whStreamScanToggle.checked = streamScanEnabled;
+    if (whScannerStreamToggle) whScannerStreamToggle.checked = streamScanEnabled;
+  }
+
+  if (whStreamScanToggle) {
+    whStreamScanToggle.addEventListener("change", function () {
+      setStreamMode(whStreamScanToggle.checked);
+    });
+  }
+  if (whScannerStreamToggle) {
+    whScannerStreamToggle.addEventListener("change", function () {
+      setStreamMode(whScannerStreamToggle.checked);
+    });
+  }
+
+  function checkInlineBarcodeDupes() {
+    if (!whBarcodeItemInput || !whBarcodeBoxInput) return;
+    var name = String(whNameInput.value || "").trim();
+    var bcItem = cleanBarcode(whBarcodeItemInput.value);
+    var bcBox = cleanBarcode(whBarcodeBoxInput.value);
+    var same = bcItem && bcBox && bcItem.toLowerCase() === bcBox.toLowerCase();
+    var c1 = bcItem ? findBarcodeConflict(bcItem, name) : null;
+    var c2 = bcBox ? findBarcodeConflict(bcBox, name) : null;
+
+    whBarcodeItemInput.classList.toggle("is-dup-error", !!(same || c1));
+    whBarcodeBoxInput.classList.toggle("is-dup-error", !!(same || c2));
+
+    if (same) {
+      showScanStatus("error", "⚠ ШК товара и ШК коробки не могут совпадать");
+    } else if (c1) {
+      showScanStatus("error", "⚠ ШК «" + escapeHtml(bcItem) + "» уже у «" + escapeHtml(c1.product.name) + "» (" + c1.field + ")");
+    } else if (c2) {
+      showScanStatus("error", "⚠ ШК «" + escapeHtml(bcBox) + "» уже у «" + escapeHtml(c2.product.name) + "» (" + c2.field + ")");
+    } else if (whScanStatusBadge && whScanStatusBadge.classList.contains("is-error")) {
+      whScanStatusBadge.classList.add("hidden");
+      whScanStatusBadge.innerHTML = "";
+    }
+  }
+
+  if (whBarcodeItemInput) whBarcodeItemInput.addEventListener("input", checkInlineBarcodeDupes);
+  if (whBarcodeBoxInput) whBarcodeBoxInput.addEventListener("input", checkInlineBarcodeDupes);
+
+  function playScanBeep() {
+    try {
+      var AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      var ctx = new AudioCtx();
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = 1100;
+      gain.gain.value = 0.08;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      setTimeout(function () {
+        try { osc.stop(); ctx.close(); } catch (err) {}
+      }, 90);
+    } catch (e) {}
+  }
+
+  function showScanStatus(kind, htmlContent) {
+    if (!whScanStatusBadge) return;
+    whScanStatusBadge.classList.remove("hidden", "is-found", "is-new", "is-error");
+    if (kind === "found") whScanStatusBadge.classList.add("is-found");
+    else if (kind === "error") whScanStatusBadge.classList.add("is-error");
+    else whScanStatusBadge.classList.add("is-new");
+    whScanStatusBadge.innerHTML = htmlContent;
+  }
+
+  // Сохранение текущего заполненного прихода (используется при переключении товара в режиме потока)
+  function commitCurrentIncomingFromForm() {
+    if (currentMode !== "in" || editingEntryId) return null;
+    var name = String(whNameInput.value || "").trim();
+    var boxes = Math.max(0, parseNum(whBoxesInput.value));
+    var perBox = Math.max(0, parseNum(whPerBoxInput.value));
+    var price = Math.max(0, parseNum(whPriceInput.value));
+    if (!name || boxes <= 0 || perBox <= 0) return null;
+
+    var bcItem = whBarcodeItemInput ? cleanBarcode(whBarcodeItemInput.value) : "";
+    var bcBox = whBarcodeBoxInput ? cleanBarcode(whBarcodeBoxInput.value) : "";
+    if (validateProductBarcodes(bcItem, bcBox, name)) return null;
+
+    var dateIso = whDateInput.getAttribute("data-iso") || toIsoDate(new Date());
+    var supplierName = whSupplierSelect.value || (suppliers[0] || "Не указан");
+    var prod = findProductByName(name);
+    if (!prod) {
+      products.push(normalizeProduct({
+        name: name,
+        perBox: perBox,
+        perBoxDate: dateIso,
+        perBoxHistory: [{ value: perBox, date: dateIso }],
+        price: price,
+        priceDate: dateIso,
+        priceHistory: [{ value: price, date: dateIso }],
+        barcodeItem: bcItem,
+        barcodeBox: bcBox
+      }));
+      saveProducts();
+    } else {
+      prod.perBoxHistory = recordHistoryValue(prod.perBoxHistory, perBox, dateIso);
+      prod.priceHistory = recordHistoryValue(prod.priceHistory, price, dateIso);
+      if (prod.perBoxHistory.length) {
+        prod.perBox = prod.perBoxHistory[0].value;
+        prod.perBoxDate = prod.perBoxHistory[0].date;
+      }
+      if (prod.priceHistory.length) {
+        prod.price = prod.priceHistory[0].value;
+        prod.priceDate = prod.priceHistory[0].date;
+      }
+      if (bcItem) prod.barcodeItem = bcItem;
+      if (bcBox) prod.barcodeBox = bcBox;
+      saveProducts();
+    }
+
+    var total = Math.round(boxes * perBox * price);
+    var streamPayload = {
+      id: "wh_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+      type: "in",
+      date: dateIso,
+      supplier: supplierName,
+      name: name,
+      boxes: boxes,
+      perBox: perBox,
+      price: price,
+      total: total,
+      expense: 0,
+      comment: String(whCommentInput.value || "").trim(),
+      createdAt: Date.now()
+    };
+    entries.push(streamPayload);
+    saveEntries();
+    syncWhEntryToCloud(streamPayload);
+    syncWarehouseToGoogleSheets();
+    populateDropdowns();
+    renderWarehouseTable();
+    return { name: name, boxes: boxes };
+  }
+
+  function handleScannedBarcode(rawCode, targetMode) {
+    var code = cleanBarcode(rawCode);
+    if (!code) return { keepOpen: false };
+    playScanBeep();
+
+    if (targetMode === "item") {
+      var curNameI = String(whNameInput.value || "").trim();
+      var errI = validateProductBarcodes(code, whBarcodeBoxInput ? whBarcodeBoxInput.value : "", curNameI);
+      if (errI) {
+        alert(errI);
+        showScanStatus("error", "⚠ " + escapeHtml(errI));
+        return { keepOpen: false };
+      }
+      if (whBarcodeItemInput) whBarcodeItemInput.value = code;
+      checkInlineBarcodeDupes();
+      showScanStatus("found", "✓ ШК товара: " + escapeHtml(code));
+      return { keepOpen: false };
+    }
+    if (targetMode === "box") {
+      var curNameB = String(whNameInput.value || "").trim();
+      var errB = validateProductBarcodes(whBarcodeItemInput ? whBarcodeItemInput.value : "", code, curNameB);
+      if (errB) {
+        alert(errB);
+        showScanStatus("error", "⚠ " + escapeHtml(errB));
+        return { keepOpen: false };
+      }
+      if (whBarcodeBoxInput) whBarcodeBoxInput.value = code;
+      checkInlineBarcodeDupes();
+      showScanStatus("found", "✓ ШК коробки: " + escapeHtml(code));
+      return { keepOpen: false };
+    }
+
+    // Режим поиска товара в форме прихода
+    if (currentMode !== "in" && !editingEntryId) {
+      setFormMode("in");
+    }
+
+    var match = findProductByBarcode(code);
+    if (match && match.product) {
+      var prod = match.product;
+      var byText = match.matchedBy === "box" ? "по штрихкоду коробки" : "по штрихкоду товара";
+      var currentName = String(whNameInput.value || "").trim().toLowerCase();
+
+      if (streamScanEnabled && !editingEntryId) {
+        if (currentName && currentName === prod.name.toLowerCase()) {
+          // Тот же товар — прибавляем +1 коробку
+          var nextBoxes = Math.max(1, parseNum(whBoxesInput.value)) + 1;
+          whBoxesInput.value = String(nextBoxes);
+          whBoxesSelect.value = nextBoxes >= 1 && nextBoxes <= 30 ? String(nextBoxes) : "custom";
+          updateLiveSum();
+          var msgSame = "✓ Поток: " + prod.name + " → " + nextBoxes + " кор. (" + whLivePiecesText.textContent + " · " + whLiveSumText.textContent + ")";
+          showScanStatus("found", escapeHtml(msgSame));
+          return { keepOpen: true, modalStatus: msgSame };
+        }
+
+        // Другой товар в режиме потока: если в форме уже был заполненный товар — автоматически сохраняем его
+        var savedPrev = commitCurrentIncomingFromForm();
+        whCommentInput.value = "";
+        whBoxesInput.value = "1";
+        whBoxesSelect.value = "1";
+        pickProductFromCatalog(prod.name);
+        checkInlineBarcodeDupes();
+        var msgNext = savedPrev
+          ? "✓ Сохранено «" + savedPrev.name + "» (" + savedPrev.boxes + " кор.) · Открыт «" + prod.name + "» (1 кор.)"
+          : "✓ Поток: " + prod.name + " → 1 кор. (" + byText + ")";
+        showScanStatus("found", escapeHtml(msgNext));
+        return { keepOpen: true, modalStatus: msgNext };
+      }
+
+      pickProductFromCatalog(prod.name);
+      checkInlineBarcodeDupes();
+      showScanStatus("found", "✓ Найдено " + byText + ": " + escapeHtml(prod.name));
+      return { keepOpen: false };
+    }
+
+    // Новый штрихкод — подставляем в поле ШК товара и предлагаем перекинуть в ШК коробки в 1 клик
+    whNameInput.value = "";
+    whPerBoxInput.value = "";
+    whPriceInput.value = "";
+    if (whBarcodeItemInput) whBarcodeItemInput.value = code;
+    if (whBarcodeBoxInput) whBarcodeBoxInput.value = "";
+    checkInlineBarcodeDupes();
+    updateLiveSum();
+    showScanStatus(
+      "new",
+      "Новый ШК " + escapeHtml(code) + " — введите название " +
+      '<button type="button" class="wh-swap-bc-btn" data-wh-move-to-box="1">→ Это коробка</button>'
+    );
+    whNameInput.focus();
+    return { keepOpen: false };
+  }
+
+  if (whScanStatusBadge) {
+    whScanStatusBadge.addEventListener("click", function (e) {
+      var btn = e.target && e.target.closest("[data-wh-move-to-box]");
+      if (!btn) return;
+      if (whBarcodeItemInput && whBarcodeBoxInput && whBarcodeItemInput.value) {
+        whBarcodeBoxInput.value = whBarcodeItemInput.value;
+        whBarcodeItemInput.value = "";
+        checkInlineBarcodeDupes();
+        showScanStatus("new", "ШК перенесён в «ШК коробки» (" + escapeHtml(whBarcodeBoxInput.value) + ") — введите название");
+        whNameInput.focus();
+      }
+    });
+  }
+
+  function stopScannerCamera() {
+    if (activeHtml5Qr) {
+      var inst = activeHtml5Qr;
+      activeHtml5Qr = null;
+      try {
+        inst.stop().then(function () {
+          try { inst.clear(); } catch (err) {}
+        }).catch(function () {
+          try { inst.clear(); } catch (err) {}
+        });
+      } catch (e) {
+        try { inst.clear(); } catch (err) {}
+      }
+    }
+  }
+
+  function closeScannerModal() {
+    stopScannerCamera();
+    activeScannerCallback = null;
+    activeScannerAllowStream = false;
+    if (whScannerModal) whScannerModal.classList.add("hidden");
+  }
+
+  function openScannerModal(title, onResult, allowStream) {
+    if (!whScannerModal) return;
+    stopScannerCamera();
+    activeScannerCallback = onResult;
+    activeScannerAllowStream = !!allowStream;
+    lastCameraScanTs = 0;
+    if (whScannerStreamWrap) {
+      whScannerStreamWrap.classList.toggle("hidden", !activeScannerAllowStream);
+    }
+    if (whScannerStreamToggle) whScannerStreamToggle.checked = streamScanEnabled;
+    if (whScannerTitle) whScannerTitle.textContent = title || "Сканер штрихкодов";
+    if (whScannerManualInput) whScannerManualInput.value = "";
+    if (whScannerFileInput) whScannerFileInput.value = "";
+    if (whScannerStatus) whScannerStatus.textContent = "Запускаю камеру... Наведите на штрихкод товара или коробки.";
+    whScannerModal.classList.remove("hidden");
+
+    if (typeof window.Html5Qrcode !== "undefined" && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      try {
+        activeHtml5Qr = new window.Html5Qrcode("whScannerReader");
+        var cfg = {
+          fps: 10,
+          qrbox: { width: 260, height: 130 },
+          aspectRatio: 1.5
+        };
+        activeHtml5Qr.start(
+          { facingMode: "environment" },
+          cfg,
+          function (decodedText) {
+            var nowTs = Date.now();
+            if (activeScannerAllowStream && streamScanEnabled) {
+              if (nowTs - lastCameraScanTs < 1300) return;
+              lastCameraScanTs = nowTs;
+              var res = activeScannerCallback ? activeScannerCallback(decodedText) : null;
+              if (res && res.keepOpen) {
+                if (whScannerStatus && res.modalStatus) {
+                  whScannerStatus.textContent = res.modalStatus;
+                }
+              } else {
+                closeScannerModal();
+              }
+              return;
+            }
+            var cb = activeScannerCallback;
+            closeScannerModal();
+            if (cb) cb(decodedText);
+          },
+          function () {}
+        ).then(function () {
+          if (whScannerStatus) {
+            whScannerStatus.textContent = "Камера активна — наведите на штрихкод коробки или товара.";
+          }
+        }).catch(function () {
+          stopScannerCamera();
+          if (whScannerStatus) {
+            whScannerStatus.textContent = "Камера недоступна или нет разрешения — отсканируйте USB-сканером, введите код ниже или выберите «📷 С фото».";
+          }
+          if (whScannerManualInput) whScannerManualInput.focus();
+        });
+      } catch (err) {
+        stopScannerCamera();
+        if (whScannerStatus) {
+          whScannerStatus.textContent = "Камера недоступна — введите штрихкод ниже или выберите «📷 С фото».";
+        }
+        if (whScannerManualInput) whScannerManualInput.focus();
+      }
+    } else {
+      if (whScannerStatus) {
+        whScannerStatus.textContent = "Камера недоступна в этом браузере — отсканируйте USB-сканером или введите код ниже.";
+      }
+      if (whScannerManualInput) whScannerManualInput.focus();
+    }
+  }
+
+  function applyManualScannerCode() {
+    if (!whScannerManualInput) return;
+    var val = cleanBarcode(whScannerManualInput.value);
+    if (!val) {
+      whScannerManualInput.focus();
+      return;
+    }
+    if (activeScannerAllowStream && streamScanEnabled) {
+      var res = activeScannerCallback ? activeScannerCallback(val) : null;
+      whScannerManualInput.value = "";
+      if (res && res.keepOpen) {
+        if (whScannerStatus && res.modalStatus) {
+          whScannerStatus.textContent = res.modalStatus;
+        }
+        whScannerManualInput.focus();
+      } else {
+        closeScannerModal();
+      }
+      return;
+    }
+    var cb = activeScannerCallback;
+    closeScannerModal();
+    if (cb) cb(val);
+  }
+
+  if (whScannerCloseBtn) whScannerCloseBtn.addEventListener("click", closeScannerModal);
+  if (whScannerCancelBtn) whScannerCancelBtn.addEventListener("click", closeScannerModal);
+  if (whScannerModal) {
+    whScannerModal.addEventListener("click", function (e) {
+      if (e.target === whScannerModal) closeScannerModal();
+    });
+  }
+  if (whScannerManualApplyBtn) whScannerManualApplyBtn.addEventListener("click", applyManualScannerCode);
+  if (whScannerManualInput) {
+    whScannerManualInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        applyManualScannerCode();
+      }
+    });
+  }
+
+  if (whScannerFileInput) {
+    whScannerFileInput.addEventListener("change", function () {
+      var file = whScannerFileInput.files && whScannerFileInput.files[0];
+      if (!file) return;
+      if (typeof window.Html5Qrcode === "undefined") {
+        if (whScannerStatus) whScannerStatus.textContent = "Модуль распознавания фото не загружен (проверьте интернет).";
+        return;
+      }
+      stopScannerCamera();
+      if (whScannerStatus) whScannerStatus.textContent = "Распознаю штрихкод с фото...";
+      var fileQr = new window.Html5Qrcode("whScannerReader");
+      fileQr.scanFile(file, true).then(function (decodedText) {
+        try { fileQr.clear(); } catch (err) {}
+        var cb = activeScannerCallback;
+        closeScannerModal();
+        if (cb) cb(decodedText);
+      }).catch(function () {
+        try { fileQr.clear(); } catch (err) {}
+        if (whScannerStatus) {
+          whScannerStatus.textContent = "Не удалось распознать штрихкод на фото. Попробуйте чётче или введите код вручную.";
+        }
+      });
+    });
+  }
+
+  // Кнопки запуска сканера в форме и модалке базы товаров
+  if (whOpenScannerBtn) {
+    whOpenScannerBtn.addEventListener("click", function () {
+      openScannerModal("Сканер штрихкода (поиск товара)", function (code) {
+        return handleScannedBarcode(code, "lookup");
+      }, true);
+    });
+  }
+  if (whScanItemBtn) {
+    whScanItemBtn.addEventListener("click", function () {
+      openScannerModal("Сканировать штрихкод товара", function (code) {
+        return handleScannedBarcode(code, "item");
+      }, false);
+    });
+  }
+  if (whScanBoxBtn) {
+    whScanBoxBtn.addEventListener("click", function () {
+      openScannerModal("Сканировать штрихкод коробки", function (code) {
+        return handleScannedBarcode(code, "box");
+      }, false);
+    });
+  }
+  if (whProdAddScanItemBtn) {
+    whProdAddScanItemBtn.addEventListener("click", function () {
+      openScannerModal("Сканировать штрихкод товара", function (code) {
+        if (whProdAddBarcodeItemInput) whProdAddBarcodeItemInput.value = cleanBarcode(code);
+      });
+    });
+  }
+  if (whProdAddScanBoxBtn) {
+    whProdAddScanBoxBtn.addEventListener("click", function () {
+      openScannerModal("Сканировать штрихкод коробки", function (code) {
+        if (whProdAddBarcodeBoxInput) whProdAddBarcodeBoxInput.value = cleanBarcode(code);
+      });
+    });
+  }
+
+  // Глобальный перехват USB / Bluetooth HID-сканера штрихкодов (когда открыта вкладка «Склад»)
+  var hidBuffer = "";
+  var hidLastTs = 0;
+  document.addEventListener("keydown", function (e) {
+    var whTab = document.getElementById("tab-warehouse");
+    if (!whTab || !whTab.classList.contains("active")) return;
+    if (whScannerModal && !whScannerModal.classList.contains("hidden")) return;
+    if (whProductsModal && !whProductsModal.classList.contains("hidden")) return;
+    if (whSuppliersModal && !whSuppliersModal.classList.contains("hidden")) return;
+
+    var tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
+    var now = Date.now();
+    if (now - hidLastTs > 120) {
+      hidBuffer = "";
+    }
+    hidLastTs = now;
+
+    if (e.key === "Enter") {
+      if (hidBuffer.length >= 6) {
+        e.preventDefault();
+        var scanned = hidBuffer;
+        hidBuffer = "";
+        handleScannedBarcode(scanned, "lookup");
+      } else {
+        hidBuffer = "";
+      }
+      return;
+    }
+
+    if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      hidBuffer += e.key;
+    }
+  });
+
+  // Инициализация и синхронизация с облаком Supabase
+  populateBoxesDropdown();
+  populateDropdowns();
+  resetForm(false);
+  renderWarehouseTable();
+  if (window.KASSA_AUTH && window.KASSA_AUTH.whenAuthenticated) {
+    window.KASSA_AUTH.whenAuthenticated(function () {
+      syncWarehouseFromCloud();
+    });
+  } else {
+    syncWarehouseFromCloud();
+  }
+})();

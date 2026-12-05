@@ -103,6 +103,102 @@ function doPost(e) {
         .setMimeType(ContentService.MimeType.JSON);
     }
 
+    // 1.5 Выгрузка складского учёта на отдельный лист "Склад"
+    if (payload.type === "warehouse" || Array.isArray(payload.entries)) {
+      var whEntries = payload.entries || [];
+      var whSum = payload.summary || {};
+      var whSheet = ss.getSheetByName("Склад");
+      if (!whSheet) {
+        whSheet = ss.insertSheet("Склад");
+      }
+
+      whSheet.clearContents();
+      whSheet.clearFormats();
+
+      var whHeaders = [
+        "Дата",
+        "Тип",
+        "Поставщик",
+        "Название",
+        "Коробок",
+        "Шт/кор",
+        "Цена (₸)",
+        "Приход (₸)",
+        "Расход (₸)",
+        "ШК товара",
+        "ШК коробки",
+        "Комментарий"
+      ];
+
+      var whData = [whHeaders];
+      var whRowColors = [];
+
+      for (var w = 0; w < whEntries.length; w++) {
+        var it = whEntries[w];
+        var isOut = it.type === "Расход" || it.type === "out";
+        whData.push([
+          it.date || "",
+          isOut ? "Расход" : "Приход",
+          it.supplier || "",
+          it.name || "",
+          isOut ? "" : (Number(it.boxes) || 0),
+          isOut ? "" : (Number(it.perBox) || 0),
+          isOut ? "" : (Number(it.price) || 0),
+          isOut ? "" : (Number(it.total) || 0),
+          isOut ? (Number(it.expense) || 0) : "",
+          String(it.barcodeItem || ""),
+          String(it.barcodeBox || ""),
+          it.comment || ""
+        ]);
+        var wBg = isOut ? "#fff4e5" : "#f0faf2";
+        var wBgArr = [];
+        for (var wc = 0; wc < whHeaders.length; wc++) wBgArr.push(wBg);
+        whRowColors.push(wBgArr);
+      }
+
+      if (whEntries.length > 0) {
+        whData.push([
+          "",
+          "ИТОГО (" + whEntries.length + " зап.)",
+          "",
+          "",
+          Number(whSum.totalBoxes) || 0,
+          "",
+          "",
+          Number(whSum.totalIncoming) || 0,
+          Number(whSum.totalExpense) || 0,
+          "",
+          "",
+          "Баланс: " + (Number(whSum.balance) || 0) + " ₸"
+        ]);
+      }
+
+      whSheet.getRange(1, 1, whData.length, whHeaders.length).setValues(whData);
+
+      var whHeadRange = whSheet.getRange(1, 1, 1, whHeaders.length);
+      whHeadRange.setFontWeight("bold");
+      whHeadRange.setBackground("#1b5e20");
+      whHeadRange.setFontColor("#ffffff");
+      whSheet.setFrozenRows(1);
+
+      if (whRowColors.length > 0) {
+        whSheet.getRange(2, 1, whRowColors.length, whHeaders.length).setBackgrounds(whRowColors);
+        // Штрихкоды как текст, чтобы 13-значные коды не превращались в 5.00E+12
+        whSheet.getRange(2, 10, whRowColors.length, 2).setNumberFormat("@");
+      }
+
+      if (whEntries.length > 0) {
+        var whTotalRowIdx = whEntries.length + 2;
+        var whTotalRange = whSheet.getRange(whTotalRowIdx, 1, 1, whHeaders.length);
+        whTotalRange.setFontWeight("bold");
+        whTotalRange.setBackground("#f3efe6");
+      }
+
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: true, sheet: "Склад", count: whEntries.length }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
     // 2. Выгрузка кассового журнала на лист "Журнал"
     var rows = payload.rows || [];
     var sheet = ss.getSheetByName("Журнал") || ss.getSheets()[0];

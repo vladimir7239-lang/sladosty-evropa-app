@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261206_p4">
+  <link rel="stylesheet" href="styles.css?v=20261206_p5">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -1369,11 +1369,27 @@
     </div>
   </div>
 
+  <!-- МОДАЛКА ПРЕДЛОЖЕНИЯ ОБНОВИТЬ ЦЕНУ В ПОСЛЕДУЮЩИХ ЗАПИСЯХ -->
+  <div id="whBulkPriceModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="list-dialog" style="max-width: 560px;">
+      <div class="modal-head">
+        <span class="modal-title">Заменить цену в последующих записях?</span>
+        <button type="button" id="whBulkPriceCloseBtn" class="modal-close">✕</button>
+      </div>
+      <div id="whBulkPriceSubtitle" class="wh-bulk-price-sub"></div>
+      <div id="whBulkPriceList" class="wh-bulk-price-list"></div>
+      <div class="form-actions" style="margin-top: 14px; justify-content: flex-end; gap: 8px;">
+        <button type="button" id="whBulkPriceCancelBtn" class="btn btn-secondary">Только текущую</button>
+        <button type="button" id="whBulkPriceApplyBtn" class="btn btn-primary">Заменить в выбранных</button>
+      </div>
+    </div>
+  </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="auth.js"></script>
   <script src="app.js"></script>
   <script src="orders.js"></script>
-  <script src="warehouse.js?v=20261206_p4"></script>
+  <script src="warehouse.js?v=20261206_p5"></script>
 </body>
 </html>

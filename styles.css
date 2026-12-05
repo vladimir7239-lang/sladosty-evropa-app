@@ -3158,6 +3158,66 @@ html, body {
   font-weight: 700;
 }
 
+/* Модалка массового обновления цены в последующих записях */
+.wh-bulk-price-sub {
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+  margin-bottom: 10px;
+  line-height: 1.4;
+}
+
+.wh-bulk-price-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.wh-bulk-price-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: #faf7f3;
+  cursor: pointer;
+}
+
+.wh-bulk-price-row:hover {
+  background: #f3ede5;
+}
+
+.wh-bulk-price-row input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  accent-color: var(--brand-green-dark);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.wh-bulk-price-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  flex: 1;
+  min-width: 0;
+}
+
+.wh-bulk-price-meta {
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.wh-bulk-price-diff {
+  font-weight: 700;
+  color: var(--brand-green-dark);
+}
+
 .wh-table tbody tr.wh-row-in {
   background: #f0faf2;
 }

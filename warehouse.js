@@ -130,6 +130,13 @@
   var whPricePopApplyBtn = document.getElementById("whPricePopApplyBtn");
   var whPricePopClose = document.getElementById("whPricePopClose");
   var activePriceEditEntryId = null;
+  var whBulkPriceModal = document.getElementById("whBulkPriceModal");
+  var whBulkPriceCloseBtn = document.getElementById("whBulkPriceCloseBtn");
+  var whBulkPriceSubtitle = document.getElementById("whBulkPriceSubtitle");
+  var whBulkPriceList = document.getElementById("whBulkPriceList");
+  var whBulkPriceCancelBtn = document.getElementById("whBulkPriceCancelBtn");
+  var whBulkPriceApplyBtn = document.getElementById("whBulkPriceApplyBtn");
+  var pendingBulkPriceContext = null;
 
   // DOM-элементы формы
   var modeBtns = document.querySelectorAll(".wh-mode-btn");
@@ -1284,6 +1291,9 @@
       };
     }
 
+    var wasEditingIncoming = !!(editingEntryId && existing && existing.type !== "out" && payload.type !== "out");
+    var prevEditedPrice = existing ? parseNum(existing.price) : 0;
+
     if (editingEntryId) {
       for (var i = 0; i < entries.length; i++) {
         if (entries[i].id === editingEntryId) {
@@ -1301,6 +1311,10 @@
     populateDropdowns();
     resetForm(true);
     renderWarehouseTable();
+
+    if (wasEditingIncoming && parseNum(payload.price) !== prevEditedPrice) {
+      promptBulkPriceUpdateIfNeeded(payload, prevEditedPrice, parseNum(payload.price));
+    }
   });
 
   // Фильтры таблицы (диапазон дат с / по)
@@ -3590,6 +3604,7 @@
       return;
     }
 
+    var oldPrice = parseNum(targetEntry.price);
     targetEntry.price = newPrice;
     targetEntry.total = Math.round(parseNum(targetEntry.boxes) * parseNum(targetEntry.perBox) * newPrice);
 
@@ -3610,6 +3625,10 @@
     syncWarehouseToGoogleSheets();
     closeInlinePricePopover();
     renderWarehouseTable();
+
+    if (newPrice !== oldPrice) {
+      promptBulkPriceUpdateIfNeeded(targetEntry, oldPrice, newPrice);
+    }
   }
 
   function openInlinePricePopover(entryId, anchorCell) {
@@ -3694,6 +3713,141 @@
     if (e.target && e.target.closest && e.target.closest("[data-wh-price-edit]")) return;
     closeInlinePricePopover();
   });
+
+  // ==================== ПРЕДЛОЖЕНИЕ ОБНОВИТЬ ЦЕНУ В ПОСЛЕДУЮЩИХ ЗАПИСЯХ ====================
+  function findSubsequentSameProductEntries(sourceEntry, newPrice) {
+    if (!sourceEntry || sourceEntry.type === "out") return [];
+    var targetName = String(sourceEntry.name || "").trim().toLowerCase();
+    if (!targetName) return [];
+    var srcDate = String(sourceEntry.date || "");
+    var srcCreated = Number(sourceEntry.createdAt) || 0;
+
+    var found = [];
+    for (var i = 0; i < entries.length; i++) {
+      var item = entries[i];
+      if (!item || item.type === "out" || item.id === sourceEntry.id) continue;
+      if (String(item.name || "").trim().toLowerCase() !== targetName) continue;
+      var itemDate = String(item.date || "");
+      var itemCreated = Number(item.createdAt) || 0;
+      var isAfter = itemDate > srcDate || (itemDate === srcDate && itemCreated > srcCreated);
+      if (!isAfter) continue;
+      if (parseNum(item.price) === parseNum(newPrice)) continue;
+      found.push(item);
+    }
+
+    found.sort(function (a, b) {
+      var dc = String(a.date || "").localeCompare(String(b.date || ""));
+      if (dc !== 0) return dc;
+      return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0);
+    });
+    return found;
+  }
+
+  function closeBulkPriceModal() {
+    pendingBulkPriceContext = null;
+    if (whBulkPriceModal) whBulkPriceModal.classList.add("hidden");
+  }
+
+  function updateBulkPriceApplyBtnLabel() {
+    if (!whBulkPriceApplyBtn || !whBulkPriceList) return;
+    var checked = whBulkPriceList.querySelectorAll('input[type="checkbox"]:checked').length;
+    whBulkPriceApplyBtn.textContent = "Заменить в выбранных (" + checked + ")";
+    whBulkPriceApplyBtn.disabled = checked === 0;
+  }
+
+  function promptBulkPriceUpdateIfNeeded(sourceEntry, oldPrice, newPrice) {
+    if (!whBulkPriceModal || !whBulkPriceList) return;
+    var candidates = findSubsequentSameProductEntries(sourceEntry, newPrice);
+    if (!candidates.length) return;
+
+    pendingBulkPriceContext = {
+      productName: sourceEntry.name,
+      newPrice: newPrice,
+      candidateIds: candidates.map(function (c) { return c.id; })
+    };
+
+    if (whBulkPriceSubtitle) {
+      whBulkPriceSubtitle.innerHTML =
+        "Товар: <strong>" + escapeHtml(sourceEntry.name) + "</strong> · " +
+        "Новая цена: <strong>" + formatMoney(newPrice) + "</strong><br>" +
+        "Найдено последующих записей с этим товаром: <strong>" + candidates.length + "</strong>. " +
+        "Отметьте, в каких заменить цену:";
+    }
+
+    var html = "";
+    for (var i = 0; i < candidates.length; i++) {
+      var c = candidates[i];
+      var tStr = formatEntryTime(c.createdAt);
+      var newTotal = Math.round(parseNum(c.boxes) * parseNum(c.perBox) * newPrice);
+      html +=
+        '<label class="wh-bulk-price-row">' +
+          '<input type="checkbox" checked data-bulk-entry-id="' + escapeHtml(c.id) + '">' +
+          '<span class="wh-bulk-price-info">' +
+            "<strong>" + escapeHtml(formatDisplayDate(c.date)) + (tStr ? " " + escapeHtml(tStr) : "") + " · " + escapeHtml(c.supplier || "—") + "</strong>" +
+            '<span class="wh-bulk-price-meta">' +
+              formatPlain(c.boxes) + " кор. × " + formatPlain(c.perBox) + " шт. · " +
+              "было " + formatMoney(c.price) + " → " +
+              '<span class="wh-bulk-price-diff">' + formatMoney(newPrice) + " (итого " + formatMoney(newTotal) + ")</span>" +
+            "</span>" +
+          "</span>" +
+        "</label>";
+    }
+    whBulkPriceList.innerHTML = html;
+    updateBulkPriceApplyBtnLabel();
+    whBulkPriceModal.classList.remove("hidden");
+  }
+
+  if (whBulkPriceList) {
+    whBulkPriceList.addEventListener("change", updateBulkPriceApplyBtnLabel);
+  }
+  if (whBulkPriceCloseBtn) whBulkPriceCloseBtn.addEventListener("click", closeBulkPriceModal);
+  if (whBulkPriceCancelBtn) whBulkPriceCancelBtn.addEventListener("click", closeBulkPriceModal);
+  if (whBulkPriceModal) {
+    whBulkPriceModal.addEventListener("click", function (e) {
+      if (e.target === whBulkPriceModal) closeBulkPriceModal();
+    });
+  }
+  if (whBulkPriceApplyBtn) {
+    whBulkPriceApplyBtn.addEventListener("click", function () {
+      if (!pendingBulkPriceContext || !whBulkPriceList) {
+        closeBulkPriceModal();
+        return;
+      }
+      var newPrice = pendingBulkPriceContext.newPrice;
+      var boxes = whBulkPriceList.querySelectorAll('input[type="checkbox"]:checked');
+      var selectedIds = {};
+      for (var b = 0; b < boxes.length; b++) {
+        var id = boxes[b].getAttribute("data-bulk-entry-id");
+        if (id) selectedIds[id] = true;
+      }
+
+      var prod = findProductByName(pendingBulkPriceContext.productName);
+      var updatedAny = false;
+      for (var i = 0; i < entries.length; i++) {
+        var item = entries[i];
+        if (!selectedIds[item.id] || item.type === "out") continue;
+        item.price = newPrice;
+        item.total = Math.round(parseNum(item.boxes) * parseNum(item.perBox) * newPrice);
+        syncWhEntryToCloud(item);
+        if (prod) {
+          prod.priceHistory = recordHistoryValue(prod.priceHistory, newPrice, item.date || toIsoDate(new Date()));
+        }
+        updatedAny = true;
+      }
+
+      if (updatedAny) {
+        if (prod && prod.priceHistory.length) {
+          prod.price = prod.priceHistory[0].value;
+          prod.priceDate = prod.priceHistory[0].date;
+          saveProducts();
+        }
+        saveEntries();
+        syncWarehouseToGoogleSheets();
+        renderWarehouseTable();
+      }
+      closeBulkPriceModal();
+    });
+  }
 
   // Инициализация и синхронизация с облаком Supabase
   populateBoxesDropdown();

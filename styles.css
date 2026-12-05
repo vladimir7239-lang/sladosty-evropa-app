@@ -2948,11 +2948,22 @@ html, body {
 }
 
 .wh-photo-btn {
+  position: relative;
+  overflow: hidden;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 5px;
   margin: 0;
+}
+
+.wh-sr-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .wh-photo-ai-btn {
@@ -3028,6 +3039,123 @@ html, body {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--ink-primary);
+}
+
+/* Кнопки экспорта Excel / PDF и быстрая смена цены в таблице */
+.wh-export-btn {
+  padding-left: 11px !important;
+  padding-right: 11px !important;
+  font-weight: 700;
+}
+
+.wh-price-cell {
+  cursor: pointer;
+  border-radius: 6px;
+  transition: background 0.14s ease;
+}
+
+.wh-price-cell:hover {
+  background: rgba(2, 132, 199, 0.09);
+}
+
+.wh-price-val-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+}
+
+.wh-price-caret {
+  font-size: 10px;
+  color: var(--brand-sky-dark);
+  opacity: 0.8;
+}
+
+.wh-price-popover {
+  position: fixed;
+  z-index: 1200;
+  width: 268px;
+  max-width: calc(100vw - 20px);
+  background: #ffffff;
+  border: 1px solid #d5cfc7;
+  border-radius: 12px;
+  box-shadow: 0 14px 36px rgba(45, 30, 23, 0.22);
+  padding: 10px;
+}
+
+.wh-price-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.wh-price-pop-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wh-price-pop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 175px;
+  overflow-y: auto;
+  margin-bottom: 8px;
+}
+
+.wh-price-pop-opt {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: #faf7f3;
+  color: var(--ink-primary);
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.wh-price-pop-opt:hover {
+  background: var(--brand-sky-soft);
+  border-color: var(--brand-sky-border);
+}
+
+.wh-price-pop-opt.is-current {
+  background: #e6f6e9;
+  border-color: #86efac;
+  color: var(--brand-green-dark);
+}
+
+.wh-price-pop-opt-date {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.wh-price-pop-custom {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.wh-price-pop-custom .ui-input {
+  flex: 1;
+  height: 36px;
+  min-height: 36px;
+  font-size: 13.5px;
+  font-weight: 700;
 }
 
 .wh-table tbody tr.wh-row-in {

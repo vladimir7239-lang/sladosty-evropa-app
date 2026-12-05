@@ -117,7 +117,16 @@
   var whEditSuppliersInlineBtn = document.getElementById("whEditSuppliersInlineBtn");
   var syncWhSheetBtn = document.getElementById("syncWhSheetBtn");
   var whResetFiltersBtn = document.getElementById("whResetFiltersBtn");
+  var whExportXlsxBtn = document.getElementById("whExportXlsxBtn");
+  var whExportPdfBtn = document.getElementById("whExportPdfBtn");
   var refreshCloudBtn = document.getElementById("refreshCloudBtn");
+  var whInlinePricePopover = document.getElementById("whInlinePricePopover");
+  var whPricePopTitle = document.getElementById("whPricePopTitle");
+  var whPricePopList = document.getElementById("whPricePopList");
+  var whPricePopInput = document.getElementById("whPricePopInput");
+  var whPricePopApplyBtn = document.getElementById("whPricePopApplyBtn");
+  var whPricePopClose = document.getElementById("whPricePopClose");
+  var activePriceEditEntryId = null;
 
   // DOM-элементы формы
   var modeBtns = document.querySelectorAll(".wh-mode-btn");
@@ -1594,7 +1603,10 @@
             '<td><div class="wh-name-with-thumb">' + thumbHtml + "<strong>" + escapeHtml(item.name) + "</strong></div></td>" +
             '<td class="num"><strong>' + formatPlain(item.boxes) + "</strong></td>" +
             '<td class="num">' + formatPlain(item.perBox) + "</td>" +
-            '<td class="num' + priceCls + '">' + formatPlain(item.price) + " ₸" + basePriceHint + "</td>" +
+            '<td class="num wh-price-cell' + priceCls + '" data-wh-price-edit="' + escapeHtml(item.id) + '" title="Нажмите, чтобы быстро изменить цену">' +
+              '<span class="wh-price-val-line">' + formatPlain(item.price) + ' ₸ <span class="wh-price-caret">▾</span></span>' +
+              basePriceHint +
+            "</td>" +
             '<td class="num col-total">' + formatMoney(item.total) + "</td>" +
             '<td class="num muted-text">—</td>' +
             "<td>" + escapeHtml(item.comment || "") + "</td>" +
@@ -1622,11 +1634,17 @@
       "</tr>";
   }
 
-  // Редактирование, просмотр фото и удаление записей таблицы
+  // Редактирование, просмотр фото, быстрая смена цены и удаление записей таблицы
   warehouseTableBody.addEventListener("click", function (e) {
     var zoomUrl = e.target && e.target.getAttribute("data-wh-zoom");
     if (zoomUrl) {
       openPhotoLightbox(zoomUrl, e.target.getAttribute("data-wh-zoom-cap") || "");
+      return;
+    }
+    var priceCell = e.target && e.target.closest ? e.target.closest("[data-wh-price-edit]") : null;
+    if (priceCell) {
+      e.stopPropagation();
+      openInlinePricePopover(priceCell.getAttribute("data-wh-price-edit"), priceCell);
       return;
     }
     var editId = e.target && e.target.getAttribute("data-wh-edit");
@@ -2943,51 +2961,103 @@
     return new Blob([u8], { type: mime });
   }
 
-  function compressImageFile(file, maxSide, quality) {
-    return new Promise(function (resolve, reject) {
-      var reader = new FileReader();
-      reader.onerror = function () { reject(new Error("read-error")); };
-      reader.onload = function (ev) {
-        var img = new Image();
-        img.onerror = function () { reject(new Error("img-error")); };
-        img.onload = function () {
-          var w = img.naturalWidth || img.width;
-          var h = img.naturalHeight || img.height;
-          var limit = maxSide || 800;
-          if (w > limit || h > limit) {
-            if (w >= h) {
-              h = Math.round((h * limit) / w);
-              w = limit;
-            } else {
-              w = Math.round((w * limit) / h);
-              h = limit;
-            }
-          }
-          var canvas = document.createElement("canvas");
-          canvas.width = w;
-          canvas.height = h;
-          var ctx = canvas.getContext("2d");
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, w, h);
-          ctx.drawImage(img, 0, 0, w, h);
+  function drawSourceToJpeg(source, origW, origH, maxSide, quality) {
+    var w = origW;
+    var h = origH;
+    var limit = maxSide || 800;
+    if (w > limit || h > limit) {
+      if (w >= h) {
+        h = Math.round((h * limit) / w);
+        w = limit;
+      } else {
+        w = Math.round((w * limit) / h);
+        h = limit;
+      }
+    }
+    var canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, w);
+    canvas.height = Math.max(1, h);
+    var ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
 
-          var q = typeof quality === "number" ? quality : 0.75;
-          var dataUrl = canvas.toDataURL("image/jpeg", q);
-          var blob = dataUrlToBlob(dataUrl);
-          var base64 = dataUrl.split(",")[1] || "";
-          resolve({
-            blob: blob,
-            dataUrl: dataUrl,
-            base64: base64,
-            sizeKb: Math.max(1, Math.round(blob.size / 1024)),
-            width: w,
-            height: h
-          });
+    var q = typeof quality === "number" ? quality : 0.75;
+    var dataUrl = canvas.toDataURL("image/jpeg", q);
+    var blob = dataUrlToBlob(dataUrl);
+    var base64 = dataUrl.split(",")[1] || "";
+    return {
+      blob: blob,
+      dataUrl: dataUrl,
+      base64: base64,
+      sizeKb: Math.max(1, Math.round(blob.size / 1024)),
+      width: canvas.width,
+      height: canvas.height
+    };
+  }
+
+  function compressImageViaObjectUrl(file, maxSide, quality) {
+    return new Promise(function (resolve, reject) {
+      var URLApi = window.URL || window.webkitURL;
+      if (URLApi && URLApi.createObjectURL) {
+        var objUrl = URLApi.createObjectURL(file);
+        var img = new Image();
+        img.onerror = function () {
+          try { URLApi.revokeObjectURL(objUrl); } catch (e) {}
+          reject(new Error("objecturl-img-error"));
         };
-        img.src = ev.target.result;
+        img.onload = function () {
+          try {
+            var res = drawSourceToJpeg(img, img.naturalWidth || img.width, img.naturalHeight || img.height, maxSide, quality);
+            try { URLApi.revokeObjectURL(objUrl); } catch (e) {}
+            resolve(res);
+          } catch (err) {
+            try { URLApi.revokeObjectURL(objUrl); } catch (e) {}
+            reject(err);
+          }
+        };
+        img.src = objUrl;
+        return;
+      }
+
+      // Fallback через FileReader для старых браузеров
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error("filereader-error")); };
+      reader.onload = function (ev) {
+        var img2 = new Image();
+        img2.onerror = function () { reject(new Error("dataurl-img-error")); };
+        img2.onload = function () {
+          try {
+            resolve(drawSourceToJpeg(img2, img2.naturalWidth || img2.width, img2.naturalHeight || img2.height, maxSide, quality));
+          } catch (err) {
+            reject(err);
+          }
+        };
+        img2.src = ev.target.result;
       };
       reader.readAsDataURL(file);
     });
+  }
+
+  function compressImageFile(file, maxSide, quality) {
+    // На Android/Samsung (12MP–200MP) createImageBitmap работает нативно и без перегрузки памяти
+    if (typeof window.createImageBitmap === "function") {
+      return window.createImageBitmap(file)
+        .then(function (bitmap) {
+          try {
+            var res = drawSourceToJpeg(bitmap, bitmap.width, bitmap.height, maxSide, quality);
+            if (bitmap.close) bitmap.close();
+            return res;
+          } catch (err) {
+            if (bitmap.close) bitmap.close();
+            throw err;
+          }
+        })
+        .catch(function () {
+          return compressImageViaObjectUrl(file, maxSide, quality);
+        });
+    }
+    return compressImageViaObjectUrl(file, maxSide, quality);
   }
 
   function uploadProductPhotoToSupabase(blob) {
@@ -3047,26 +3117,31 @@
           }
         });
       })
-      .catch(function () {
+      .catch(function (err) {
         photoUploading = false;
+        var msg = err && err.message ? err.message : "неизвестная ошибка";
         if (whPhotoStatusText) {
-          whPhotoStatusText.textContent = "Не удалось загрузить фото в облако (проверьте интернет или авторизацию).";
+          whPhotoStatusText.textContent = "Ошибка обработки/загрузки фото (" + msg + "). Попробуйте JPG/PNG или повторите.";
         }
       });
   }
 
   if (whPhotoCameraInput) {
+    whPhotoCameraInput.addEventListener("click", function () {
+      whPhotoCameraInput.value = "";
+    });
     whPhotoCameraInput.addEventListener("change", function () {
       var f = whPhotoCameraInput.files && whPhotoCameraInput.files[0];
-      whPhotoCameraInput.value = "";
       if (f) handleFormPhotoFile(f);
     });
   }
 
   if (whPhotoGalleryInput) {
+    whPhotoGalleryInput.addEventListener("click", function () {
+      whPhotoGalleryInput.value = "";
+    });
     whPhotoGalleryInput.addEventListener("change", function () {
       var f = whPhotoGalleryInput.files && whPhotoGalleryInput.files[0];
-      whPhotoGalleryInput.value = "";
       if (f) handleFormPhotoFile(f);
     });
   }
@@ -3154,6 +3229,424 @@
   if (whPhotoIdentifyBtn) {
     whPhotoIdentifyBtn.addEventListener("click", identifyNameByPhoto);
   }
+
+  // ==================== ОТЧЁТ EXCEL (.XLSX) / PDF ПО АКТИВНЫМ ФИЛЬТРАМ ====================
+  function getFilteredSortedEntries() {
+    var q = String(whSearchInput.value || "").trim().toLowerCase();
+    var fSup = whFilterSupplierSelect.value || "ALL";
+    var fProd = whFilterProductSelect.value || "ALL";
+    var fType = whFilterTypeSelect.value || "all";
+
+    var filtered = entries.filter(function (item) {
+      if (whFilterDateFromIso && (!item.date || item.date < whFilterDateFromIso)) return false;
+      if (whFilterDateToIso && (!item.date || item.date > whFilterDateToIso)) return false;
+      if (fSup !== "ALL" && (item.supplier || "") !== fSup) return false;
+      if (fProd !== "ALL" && (item.type !== "in" || item.name !== fProd)) return false;
+      if (fType !== "all" && item.type !== fType) return false;
+      if (q) {
+        var linkedProd = item.type === "in" ? findProductByName(item.name) : null;
+        var hay = [
+          item.name,
+          item.supplier,
+          item.comment,
+          formatDisplayDate(item.date),
+          linkedProd ? linkedProd.barcodeItem : "",
+          linkedProd ? linkedProd.barcodeBox : ""
+        ].join(" ").toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+
+    filtered.sort(function (x, y) {
+      var vx = getSortVal(x, sortKey);
+      var vy = getSortVal(y, sortKey);
+      var cmp = 0;
+      if (typeof vx === "number" && typeof vy === "number") {
+        cmp = vx - vy;
+      } else {
+        cmp = String(vx).localeCompare(String(vy), "ru");
+      }
+      if (cmp === 0) cmp = (Number(x.createdAt) || 0) - (Number(y.createdAt) || 0);
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+
+    return filtered;
+  }
+
+  function getActiveFiltersSummary() {
+    var parts = [];
+    if (whFilterDateFromIso && whFilterDateToIso) {
+      parts.push("Период: с " + formatDisplayDate(whFilterDateFromIso) + " по " + formatDisplayDate(whFilterDateToIso));
+    } else if (whFilterDateFromIso) {
+      parts.push("Период: с " + formatDisplayDate(whFilterDateFromIso));
+    } else if (whFilterDateToIso) {
+      parts.push("Период: по " + formatDisplayDate(whFilterDateToIso));
+    }
+    var fSup = whFilterSupplierSelect.value || "ALL";
+    if (fSup !== "ALL") parts.push("Поставщик: " + fSup);
+    var fProd = whFilterProductSelect.value || "ALL";
+    if (fProd !== "ALL") parts.push("Товар: " + fProd);
+    var fType = whFilterTypeSelect.value || "all";
+    if (fType === "in") parts.push("Операции: Только приход");
+    else if (fType === "out") parts.push("Операции: Только расход");
+    var q = String(whSearchInput.value || "").trim();
+    if (q) parts.push("Поиск: «" + q + "»");
+    return parts.length ? parts.join(" · ") : "Все записи (без фильтров)";
+  }
+
+  function buildReportFilename(ext) {
+    var today = toIsoDate(new Date());
+    var fSup = whFilterSupplierSelect.value || "ALL";
+    var supPart = fSup !== "ALL" ? "_" + fSup.replace(/[^\wа-яА-ЯёЁ-]+/g, "_") : "";
+    return "Sklad_Sladosty" + supPart + "_" + today + "." + ext;
+  }
+
+  function exportWarehouseXlsx() {
+    var list = getFilteredSortedEntries();
+    if (!list.length) {
+      alert("Нет записей для выгрузки по текущим фильтрам.");
+      return;
+    }
+
+    var filterText = getActiveFiltersSummary();
+    var sumIn = 0;
+    var sumOut = 0;
+    var sumBoxes = 0;
+
+    var headers = [
+      "Дата и время",
+      "Тип",
+      "Поставщик",
+      "Название",
+      "Коробок",
+      "Шт/кор",
+      "Цена (₸)",
+      "Приход (₸)",
+      "Расход (₸)",
+      "ШК товара",
+      "ШК коробки",
+      "Комментарий"
+    ];
+
+    var aoa = [
+      ["Отчёт по складу — Sladosty Evropa"],
+      ["Фильтры: " + filterText],
+      [],
+      headers
+    ];
+
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      var isOut = it.type === "out";
+      var tStr = formatEntryTime(it.createdAt);
+      var dateLabel = formatDisplayDate(it.date) + (tStr ? " " + tStr : "");
+      var prod = !isOut ? findProductByName(it.name) : null;
+      if (isOut) {
+        sumOut += parseNum(it.expense);
+      } else {
+        sumIn += parseNum(it.total);
+        sumBoxes += parseNum(it.boxes);
+      }
+      aoa.push([
+        dateLabel,
+        isOut ? "Расход" : "Приход",
+        it.supplier || "",
+        it.name || "",
+        isOut ? "" : parseNum(it.boxes),
+        isOut ? "" : parseNum(it.perBox),
+        isOut ? "" : parseNum(it.price),
+        isOut ? "" : Math.round(parseNum(it.total)),
+        isOut ? Math.round(parseNum(it.expense)) : "",
+        prod ? (prod.barcodeItem || "") : "",
+        prod ? (prod.barcodeBox || "") : "",
+        it.comment || ""
+      ]);
+    }
+
+    var bal = Math.round(sumIn - sumOut);
+    aoa.push([
+      "ИТОГО (" + list.length + " зап.)",
+      "",
+      "",
+      "",
+      sumBoxes,
+      "",
+      "",
+      Math.round(sumIn),
+      Math.round(sumOut),
+      "",
+      "",
+      "Баланс: " + (bal < 0 ? "-" : "") + formatPlain(Math.abs(bal)) + " ₸"
+    ]);
+
+    if (typeof window.XLSX !== "undefined" && window.XLSX.utils) {
+      var ws = window.XLSX.utils.aoa_to_sheet(aoa);
+      ws["!cols"] = [
+        { wch: 17 },
+        { wch: 9 },
+        { wch: 18 },
+        { wch: 30 },
+        { wch: 9 },
+        { wch: 8 },
+        { wch: 11 },
+        { wch: 13 },
+        { wch: 13 },
+        { wch: 16 },
+        { wch: 16 },
+        { wch: 24 }
+      ];
+      var wb = window.XLSX.utils.book_new();
+      window.XLSX.utils.book_append_sheet(wb, ws, "Отчёт Склад");
+      window.XLSX.writeFile(wb, buildReportFilename("xlsx"));
+      return;
+    }
+
+    // Резервный CSV (UTF-8 BOM), если офлайн и SheetJS не загрузился
+    var csvLines = aoa.map(function (row) {
+      return row.map(function (cell) {
+        var s = String(cell === undefined || cell === null ? "" : cell).replace(/"/g, '""');
+        return '"' + s + '"';
+      }).join(";");
+    });
+    var blob = new Blob(["\uFEFF" + csvLines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = buildReportFilename("csv");
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function exportWarehousePdf() {
+    var list = getFilteredSortedEntries();
+    if (!list.length) {
+      alert("Нет записей для отчёта по текущим фильтрам.");
+      return;
+    }
+
+    var filterText = getActiveFiltersSummary();
+    var sumIn = 0;
+    var sumOut = 0;
+    var sumBoxes = 0;
+    var rowsHtml = "";
+
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      var isOut = it.type === "out";
+      var tStr = formatEntryTime(it.createdAt);
+      var dateLabel = formatDisplayDate(it.date) + (tStr ? " " + tStr : "");
+      if (isOut) {
+        sumOut += parseNum(it.expense);
+      } else {
+        sumIn += parseNum(it.total);
+        sumBoxes += parseNum(it.boxes);
+      }
+      rowsHtml +=
+        '<tr class="' + (isOut ? "row-out" : "row-in") + '">' +
+          '<td style="white-space:nowrap;">' + escapeHtml(dateLabel) + "</td>" +
+          "<td>" + escapeHtml(it.supplier || "—") + "</td>" +
+          "<td><strong>" + escapeHtml(it.name || "") + "</strong>" + (isOut ? ' <span class="sub">(Расход)</span>' : "") + "</td>" +
+          '<td class="num">' + (isOut ? "—" : formatPlain(it.boxes)) + "</td>" +
+          '<td class="num">' + (isOut ? "—" : formatPlain(it.perBox)) + "</td>" +
+          '<td class="num">' + (isOut ? "—" : formatPlain(it.price) + " ₸") + "</td>" +
+          '<td class="num in-val">' + (isOut ? "—" : formatMoney(it.total)) + "</td>" +
+          '<td class="num out-val">' + (isOut ? formatMoney(it.expense) : "—") + "</td>" +
+          "<td>" + escapeHtml(it.comment || "") + "</td>" +
+        "</tr>";
+    }
+
+    var bal = Math.round(sumIn - sumOut);
+    var nowDate = formatDisplayDate(toIsoDate(new Date())) + " " + formatEntryTime(Date.now());
+
+    var docHtml =
+      '<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8">' +
+      "<title>Отчёт по складу — Sladosty Evropa</title>" +
+      "<style>" +
+        "@page { size: A4 landscape; margin: 12mm; }" +
+        "body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; color: #2d1e17; margin: 0; padding: 14px; font-size: 12px; }" +
+        ".head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #1b5e20; padding-bottom: 8px; margin-bottom: 10px; }" +
+        "h1 { margin: 0 0 4px 0; font-size: 18px; color: #1b5e20; }" +
+        ".meta { font-size: 12px; color: #5c4b41; }" +
+        ".kpis { display: flex; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }" +
+        ".kpi { padding: 7px 12px; border-radius: 8px; border: 1px solid #e2d9ce; background: #faf7f3; }" +
+        ".kpi span { display: block; font-size: 10px; text-transform: uppercase; color: #7a665a; }" +
+        ".kpi strong { font-size: 14px; }" +
+        "table { width: 100%; border-collapse: collapse; font-size: 11.5px; }" +
+        "th { background: #1b5e20; color: #fff; text-align: left; padding: 6px 7px; font-weight: 700; }" +
+        "td { padding: 6px 7px; border-bottom: 1px solid #e5ddd2; vertical-align: top; }" +
+        "th.num, td.num { text-align: right; white-space: nowrap; }" +
+        "tr.row-in { background: #f3fbf5; }" +
+        "tr.row-out { background: #fff7eb; }" +
+        ".in-val { color: #1b5e20; font-weight: 700; }" +
+        ".out-val { color: #c2410c; font-weight: 700; }" +
+        ".sub { color: #8c7668; font-size: 10.5px; }" +
+        "tfoot td { font-weight: 800; background: #f3efe6; border-top: 2px solid #1b5e20; }" +
+        "@media print { .no-print { display: none; } body { padding: 0; } }" +
+      "</style></head><body>" +
+      '<div class="head">' +
+        "<div><h1>Sladosty Evropa — Отчёт по складу</h1><div class=\"meta\">" + escapeHtml(filterText) + "</div></div>" +
+        '<div class="meta" style="text-align:right;">Сформировано: ' + escapeHtml(nowDate) + '<br><button class="no-print" onclick="window.print()" style="margin-top:6px;padding:6px 12px;background:#1b5e20;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:700;">Сохранить PDF / Печать</button></div>' +
+      "</div>" +
+      '<div class="kpis">' +
+        '<div class="kpi"><span>Приход товара</span><strong style="color:#1b5e20;">' + formatMoney(sumIn) + "</strong></div>" +
+        '<div class="kpi"><span>Оплата / Расход</span><strong style="color:#c2410c;">' + formatMoney(sumOut) + "</strong></div>" +
+        '<div class="kpi"><span>Баланс (Итог)</span><strong>' + (bal < 0 ? "−" : "") + formatMoney(Math.abs(bal)) + "</strong></div>" +
+        '<div class="kpi"><span>Записей / Коробок</span><strong>' + list.length + " зап. / " + formatPlain(sumBoxes) + " кор.</strong></div>" +
+      "</div>" +
+      "<table><thead><tr>" +
+        "<th>Дата и время</th><th>Поставщик</th><th>Название</th><th class=\"num\">Кор.</th><th class=\"num\">Шт/кор</th><th class=\"num\">Цена</th><th class=\"num\">Приход</th><th class=\"num\">Расход</th><th>Комментарий</th>" +
+      "</tr></thead><tbody>" + rowsHtml + "</tbody><tfoot><tr>" +
+        '<td colspan="3">ИТОГО (' + list.length + " зап.)</td>" +
+        '<td class="num">' + formatPlain(sumBoxes) + " кор.</td>" +
+        '<td colspan="2"></td>' +
+        '<td class="num in-val">' + formatMoney(sumIn) + "</td>" +
+        '<td class="num out-val">' + formatMoney(sumOut) + "</td>" +
+        '<td class="num">Баланс: ' + (bal < 0 ? "−" : "") + formatMoney(Math.abs(bal)) + "</td>" +
+      "</tr></tfoot></table>" +
+      "<script>setTimeout(function(){ window.print(); }, 250);</script>" +
+      "</body></html>";
+
+    var win = window.open("", "_blank");
+    if (!win) {
+      alert("Разрешите всплывающие окна в браузере, чтобы открыть PDF-отчёт.");
+      return;
+    }
+    win.document.open();
+    win.document.write(docHtml);
+    win.document.close();
+  }
+
+  if (whExportXlsxBtn) whExportXlsxBtn.addEventListener("click", exportWarehouseXlsx);
+  if (whExportPdfBtn) whExportPdfBtn.addEventListener("click", exportWarehousePdf);
+
+  // ==================== БЫСТРАЯ СМЕНА ЦЕНЫ ПРЯМО В ЯЧЕЙКЕ ТАБЛИЦЫ ====================
+  function closeInlinePricePopover() {
+    activePriceEditEntryId = null;
+    if (whInlinePricePopover) whInlinePricePopover.classList.add("hidden");
+  }
+
+  function applyInlinePriceChange(newPriceVal) {
+    if (!activePriceEditEntryId) return;
+    var newPrice = Math.max(0, parseNum(newPriceVal));
+    var targetEntry = null;
+    for (var i = 0; i < entries.length; i++) {
+      if (entries[i].id === activePriceEditEntryId) {
+        targetEntry = entries[i];
+        break;
+      }
+    }
+    if (!targetEntry || targetEntry.type === "out") {
+      closeInlinePricePopover();
+      return;
+    }
+
+    targetEntry.price = newPrice;
+    targetEntry.total = Math.round(parseNum(targetEntry.boxes) * parseNum(targetEntry.perBox) * newPrice);
+
+    // Сохраняем цену в историю товара с датой операции
+    var prod = findProductByName(targetEntry.name);
+    if (prod) {
+      var opDate = targetEntry.date || toIsoDate(new Date());
+      prod.priceHistory = recordHistoryValue(prod.priceHistory, newPrice, opDate);
+      if (prod.priceHistory.length) {
+        prod.price = prod.priceHistory[0].value;
+        prod.priceDate = prod.priceHistory[0].date;
+      }
+      saveProducts();
+    }
+
+    saveEntries();
+    syncWhEntryToCloud(targetEntry);
+    syncWarehouseToGoogleSheets();
+    closeInlinePricePopover();
+    renderWarehouseTable();
+  }
+
+  function openInlinePricePopover(entryId, anchorCell) {
+    if (!whInlinePricePopover || !entryId) return;
+    var entry = null;
+    for (var i = 0; i < entries.length; i++) {
+      if (entries[i].id === entryId) {
+        entry = entries[i];
+        break;
+      }
+    }
+    if (!entry || entry.type === "out") return;
+
+    activePriceEditEntryId = entry.id;
+    if (whPricePopTitle) whPricePopTitle.textContent = entry.name || "Цена товара";
+    if (whPricePopInput) whPricePopInput.value = String(parseNum(entry.price));
+
+    var prod = findProductByName(entry.name);
+    var hist = prod && Array.isArray(prod.priceHistory) && prod.priceHistory.length
+      ? prod.priceHistory.slice()
+      : [{ value: parseNum(entry.price), date: entry.date }];
+
+    var curPrice = parseNum(entry.price);
+    var html = "";
+    for (var j = 0; j < hist.length; j++) {
+      var pv = parseNum(hist[j].value);
+      var isCur = pv === curPrice;
+      html +=
+        '<button type="button" class="wh-price-pop-opt' + (isCur ? " is-current" : "") + '" data-pop-price="' + pv + '">' +
+          "<strong>" + formatMoney(pv) + "</strong>" +
+          '<span class="wh-price-pop-opt-date">от ' + escapeHtml(formatDisplayDate(hist[j].date)) + "</span>" +
+        "</button>";
+    }
+    if (whPricePopList) whPricePopList.innerHTML = html;
+
+    whInlinePricePopover.classList.remove("hidden");
+
+    // Позиционирование рядом с ячейкой в пределах экрана
+    var rect = anchorCell.getBoundingClientRect();
+    var popW = whInlinePricePopover.offsetWidth || 268;
+    var popH = whInlinePricePopover.offsetHeight || 220;
+    var left = Math.min(window.innerWidth - popW - 10, Math.max(10, rect.right - popW));
+    var top = rect.bottom + 6;
+    if (top + popH > window.innerHeight - 10) {
+      top = Math.max(10, rect.top - popH - 6);
+    }
+    whInlinePricePopover.style.left = left + "px";
+    whInlinePricePopover.style.top = top + "px";
+
+    if (whPricePopInput) {
+      whPricePopInput.focus();
+      whPricePopInput.select();
+    }
+  }
+
+  if (whPricePopClose) whPricePopClose.addEventListener("click", closeInlinePricePopover);
+  if (whPricePopList) {
+    whPricePopList.addEventListener("click", function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest("[data-pop-price]") : null;
+      if (!btn) return;
+      applyInlinePriceChange(btn.getAttribute("data-pop-price"));
+    });
+  }
+  if (whPricePopApplyBtn) {
+    whPricePopApplyBtn.addEventListener("click", function () {
+      if (whPricePopInput) applyInlinePriceChange(whPricePopInput.value);
+    });
+  }
+  if (whPricePopInput) {
+    whPricePopInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        applyInlinePriceChange(whPricePopInput.value);
+      } else if (e.key === "Escape") {
+        closeInlinePricePopover();
+      }
+    });
+  }
+  document.addEventListener("click", function (e) {
+    if (!whInlinePricePopover || whInlinePricePopover.classList.contains("hidden")) return;
+    if (whInlinePricePopover.contains(e.target)) return;
+    if (e.target && e.target.closest && e.target.closest("[data-wh-price-edit]")) return;
+    closeInlinePricePopover();
+  });
 
   // Инициализация и синхронизация с облаком Supabase
   populateBoxesDropdown();

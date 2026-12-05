@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261205_p3">
+  <link rel="stylesheet" href="styles.css?v=20261206_p4">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -996,13 +996,16 @@
                 <select id="whFilterProductSelect" class="ui-select compact-select" style="width: 145px;">
                   <option value="ALL">Все товары</option>
                 </select>
-                <select id="whFilterTypeSelect" class="ui-select compact-select" style="width: 130px;">
+                <select id="whFilterTypeSelect" class="ui-select compact-select" style="width: 140px;">
                   <option value="all">Все операции</option>
                   <option value="in">Только приход</option>
                   <option value="out">Только расход</option>
+                  <option value="no_price">Пустая цена (0 ₸)</option>
                 </select>
+                <button type="button" id="whFilterNoPriceBtn" class="btn btn-secondary btn-compact wh-noprice-chip" title="Показать только приходы без цены (0 ₸)">Пустая цена (<span id="whNoPriceCount">0</span>)</button>
               </div>
               <div class="journal-actions" style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+                <button type="button" id="syncWhSheetToolbarBtn" class="btn btn-secondary btn-compact wh-export-btn" title="Выгрузить складской учёт на лист «Склад» в Google Таблице">В Таблицу</button>
                 <button type="button" id="whExportXlsxBtn" class="btn btn-secondary btn-compact wh-export-btn" title="Скачать отчёт в Excel (.xlsx) по текущим фильтрам">Excel</button>
                 <button type="button" id="whExportPdfBtn" class="btn btn-secondary btn-compact wh-export-btn" title="Открыть / сохранить отчёт в PDF по текущим фильтрам">PDF</button>
                 <button type="button" id="whResetFiltersBtn" class="btn btn-secondary btn-compact" title="Сбросить все активные фильтры">Сбросить фильтры</button>
@@ -1371,6 +1374,6 @@
   <script src="auth.js"></script>
   <script src="app.js"></script>
   <script src="orders.js"></script>
-  <script src="warehouse.js?v=20261205_p3"></script>
+  <script src="warehouse.js?v=20261206_p4"></script>
 </body>
 </html>

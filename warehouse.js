@@ -116,6 +116,9 @@
   var openWhSuppliersBtn = document.getElementById("openWhSuppliersBtn");
   var whEditSuppliersInlineBtn = document.getElementById("whEditSuppliersInlineBtn");
   var syncWhSheetBtn = document.getElementById("syncWhSheetBtn");
+  var syncWhSheetToolbarBtn = document.getElementById("syncWhSheetToolbarBtn");
+  var whFilterNoPriceBtn = document.getElementById("whFilterNoPriceBtn");
+  var whNoPriceCount = document.getElementById("whNoPriceCount");
   var whResetFiltersBtn = document.getElementById("whResetFiltersBtn");
   var whExportXlsxBtn = document.getElementById("whExportXlsxBtn");
   var whExportPdfBtn = document.getElementById("whExportPdfBtn");
@@ -567,9 +570,12 @@
       };
     });
 
-    if (syncWhSheetBtn) {
-      syncWhSheetBtn.textContent = "Выгрузка...";
-      syncWhSheetBtn.disabled = true;
+    var sheetBtns = [syncWhSheetBtn, syncWhSheetToolbarBtn];
+    for (var sb1 = 0; sb1 < sheetBtns.length; sb1++) {
+      if (sheetBtns[sb1]) {
+        sheetBtns[sb1].textContent = "Выгрузка...";
+        sheetBtns[sb1].disabled = true;
+      }
     }
 
     return fetch(url, {
@@ -589,18 +595,24 @@
       })
     })
       .then(function () {
-        if (syncWhSheetBtn) {
-          syncWhSheetBtn.textContent = "В Таблице ✓";
-          syncWhSheetBtn.disabled = false;
-          setTimeout(function () {
-            if (syncWhSheetBtn) syncWhSheetBtn.textContent = "В Таблицу";
-          }, 2500);
+        for (var sb2 = 0; sb2 < sheetBtns.length; sb2++) {
+          if (sheetBtns[sb2]) {
+            sheetBtns[sb2].textContent = "В Таблице ✓";
+            sheetBtns[sb2].disabled = false;
+          }
         }
+        setTimeout(function () {
+          for (var sb3 = 0; sb3 < sheetBtns.length; sb3++) {
+            if (sheetBtns[sb3]) sheetBtns[sb3].textContent = "В Таблицу";
+          }
+        }, 2500);
       })
       .catch(function () {
-        if (syncWhSheetBtn) {
-          syncWhSheetBtn.textContent = "В Таблицу";
-          syncWhSheetBtn.disabled = false;
+        for (var sb4 = 0; sb4 < sheetBtns.length; sb4++) {
+          if (sheetBtns[sb4]) {
+            sheetBtns[sb4].textContent = "В Таблицу";
+            sheetBtns[sb4].disabled = false;
+          }
         }
       });
   }
@@ -1367,7 +1379,20 @@
   whSearchInput.addEventListener("input", renderWarehouseTable);
   whFilterSupplierSelect.addEventListener("change", renderWarehouseTable);
   whFilterProductSelect.addEventListener("change", renderWarehouseTable);
-  whFilterTypeSelect.addEventListener("change", renderWarehouseTable);
+  whFilterTypeSelect.addEventListener("change", function () {
+    if (whFilterNoPriceBtn) {
+      whFilterNoPriceBtn.classList.toggle("is-active", whFilterTypeSelect.value === "no_price");
+    }
+    renderWarehouseTable();
+  });
+  if (whFilterNoPriceBtn) {
+    whFilterNoPriceBtn.addEventListener("click", function () {
+      var nextVal = whFilterTypeSelect.value === "no_price" ? "all" : "no_price";
+      whFilterTypeSelect.value = nextVal;
+      whFilterNoPriceBtn.classList.toggle("is-active", nextVal === "no_price");
+      renderWarehouseTable();
+    });
+  }
 
   // Сортировка по каждому столбцу
   function updateSortHeadersUI() {
@@ -1434,6 +1459,7 @@
     var allIn = 0;
     var allOut = 0;
     var allBoxes = 0;
+    var noPriceTotalCount = 0;
     var bySupplier = {};
 
     for (var a = 0; a < entries.length; a++) {
@@ -1448,11 +1474,17 @@
       } else {
         var sm = parseNum(e.total);
         var bx = parseNum(e.boxes);
+        if (parseNum(e.price) <= 0) noPriceTotalCount++;
         allIn += sm;
         allBoxes += bx;
         bySupplier[supKey].inSum += sm;
         bySupplier[supKey].boxes += bx;
       }
+    }
+
+    if (whNoPriceCount) whNoPriceCount.textContent = String(noPriceTotalCount);
+    if (whFilterNoPriceBtn) {
+      whFilterNoPriceBtn.classList.toggle("is-active", whFilterTypeSelect.value === "no_price");
     }
 
     var debt = allIn - allOut;
@@ -1504,7 +1536,11 @@
       if (whFilterDateToIso && (!item.date || item.date > whFilterDateToIso)) return false;
       if (fSup !== "ALL" && (item.supplier || "") !== fSup) return false;
       if (fProd !== "ALL" && (item.type !== "in" || item.name !== fProd)) return false;
-      if (fType !== "all" && item.type !== fType) return false;
+      if (fType === "no_price") {
+        if (item.type === "out" || parseNum(item.price) > 0) return false;
+      } else if (fType !== "all" && item.type !== fType) {
+        return false;
+      }
       if (q) {
         var linkedProd = item.type === "in" ? findProductByName(item.name) : null;
         var hay = [
@@ -1596,8 +1632,9 @@
               escapeHtml(item.name) +
               '">'
             : "";
+        var isNoPrice = parseNum(item.price) <= 0;
         html +=
-          '<tr class="wh-row-in">' +
+          '<tr class="wh-row-in' + (isNoPrice ? " wh-row-no-price" : "") + '">' +
             dateCellHtml +
             "<td><strong>" + escapeHtml(item.supplier || "—") + "</strong></td>" +
             '<td><div class="wh-name-with-thumb">' + thumbHtml + "<strong>" + escapeHtml(item.name) + "</strong></div></td>" +
@@ -1712,6 +1749,11 @@
 
   if (syncWhSheetBtn) {
     syncWhSheetBtn.addEventListener("click", function () {
+      syncWarehouseToGoogleSheets();
+    });
+  }
+  if (syncWhSheetToolbarBtn) {
+    syncWhSheetToolbarBtn.addEventListener("click", function () {
       syncWarehouseToGoogleSheets();
     });
   }
@@ -3242,7 +3284,11 @@
       if (whFilterDateToIso && (!item.date || item.date > whFilterDateToIso)) return false;
       if (fSup !== "ALL" && (item.supplier || "") !== fSup) return false;
       if (fProd !== "ALL" && (item.type !== "in" || item.name !== fProd)) return false;
-      if (fType !== "all" && item.type !== fType) return false;
+      if (fType === "no_price") {
+        if (item.type === "out" || parseNum(item.price) > 0) return false;
+      } else if (fType !== "all" && item.type !== fType) {
+        return false;
+      }
       if (q) {
         var linkedProd = item.type === "in" ? findProductByName(item.name) : null;
         var hay = [
@@ -3290,6 +3336,7 @@
     var fType = whFilterTypeSelect.value || "all";
     if (fType === "in") parts.push("Операции: Только приход");
     else if (fType === "out") parts.push("Операции: Только расход");
+    else if (fType === "no_price") parts.push("Операции: Пустая цена (0 ₸)");
     var q = String(whSearchInput.value || "").trim();
     if (q) parts.push("Поиск: «" + q + "»");
     return parts.length ? parts.join(" · ") : "Все записи (без фильтров)";

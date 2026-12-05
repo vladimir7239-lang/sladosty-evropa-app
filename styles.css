@@ -3166,6 +3166,36 @@ html, body {
   background: #e6f6e9;
 }
 
+.wh-table tbody tr.wh-row-no-price {
+  background: #fee2e2;
+}
+
+.wh-table tbody tr.wh-row-no-price:hover {
+  background: #fecaca;
+}
+
+.wh-table tbody tr.wh-row-no-price td:first-child {
+  box-shadow: inset 3px 0 0 #dc2626;
+}
+
+.wh-table tbody tr.wh-row-no-price .wh-price-val-line {
+  color: #b91c1c;
+}
+
+.wh-noprice-chip {
+  font-weight: 700;
+  border-color: #fecaca !important;
+  background: #fef2f2 !important;
+  color: #b91c1c !important;
+}
+
+.wh-noprice-chip.is-active {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 6px rgba(220, 38, 38, 0.25);
+}
+
 .wh-table tbody tr.wh-row-out {
   background: #fff4e5;
 }

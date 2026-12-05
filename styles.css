@@ -2470,64 +2470,112 @@ html, body {
   font-weight: 700;
 }
 
-/* Штрихкоды и сканер */
-.wh-name-scan-wrap {
+/* Штрихкоды, сканер и разделённые блоки формы прихода */
+.wh-in-sections {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.wh-name-scan-wrap .ui-input {
-  flex: 1;
-  min-width: 0;
+.wh-step-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+}
+
+.wh-step-product {
+  background: #f4f9ff;
+  border-color: #c9e2fa;
+}
+
+.wh-step-qty {
+  background: #ffffff;
+  border-color: #e6dfd5;
+}
+
+.wh-step-barcodes {
+  background: #fbf8f3;
+  border-color: #e8dfd2;
+}
+
+.wh-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.wh-step-title {
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-secondary);
+}
+
+.wh-step-product .wh-step-title {
+  color: #0369a1;
+}
+
+.wh-product-main-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wh-name-input-lg {
+  height: 44px !important;
+  min-height: 44px !important;
+  font-size: 15px !important;
+  font-weight: 600;
+  background: #ffffff !important;
+}
+
+.wh-qty-grid {
+  display: grid;
+  grid-template-columns: auto minmax(160px, 1fr) minmax(180px, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.wh-barcodes-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(220px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.wh-barcodes-grid .field-group label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-secondary);
 }
 
 .wh-scan-trigger-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 42px;
-  min-height: 42px;
-  padding: 0 11px !important;
-  font-size: 13px;
+  gap: 6px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 16px !important;
+  font-size: 14px;
   font-weight: 700;
   white-space: nowrap;
   flex-shrink: 0;
-  background: var(--brand-sky-soft);
-  color: var(--brand-sky-dark);
-  border: 1px solid var(--brand-sky-border);
+  background: #0284c7;
+  color: #ffffff;
+  border: 1px solid #0284c7;
+  border-radius: 10px;
+  box-shadow: 0 2px 6px rgba(2, 132, 199, 0.24);
 }
 
 .wh-scan-trigger-btn:hover {
-  background: #dff0fc;
-}
-
-.wh-barcodes-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 14px;
-  margin-bottom: 10px;
-  padding: 8px 10px;
-  background: #faf6f1;
-  border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-}
-
-.wh-barcode-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 230px;
-}
-
-.wh-barcode-field label {
-  margin: 0;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--ink-secondary);
-  white-space: nowrap;
+  background: #0369a1;
+  border-color: #0369a1;
 }
 
 .wh-barcode-input-wrap {
@@ -2539,21 +2587,22 @@ html, body {
 }
 
 .wh-barcode-input {
-  height: 34px !important;
-  min-height: 34px !important;
-  padding-right: 34px !important;
-  font-size: 13px !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding-right: 42px !important;
+  font-size: 14px !important;
+  background: #ffffff !important;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 .wh-mini-scan-btn {
   position: absolute;
-  right: 4px;
+  right: 5px;
   top: 50%;
   transform: translateY(-50%);
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
   border: 1px solid var(--brand-sky-border);
   background: var(--brand-sky-soft);
   color: var(--brand-sky-dark);
@@ -2568,6 +2617,13 @@ html, body {
 
 .wh-mini-scan-btn:hover {
   background: #d8ecfc;
+}
+
+@media (max-width: 780px) {
+  .wh-qty-grid,
+  .wh-barcodes-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .wh-scan-status {

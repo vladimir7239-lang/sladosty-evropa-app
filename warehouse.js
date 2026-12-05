@@ -226,6 +226,18 @@
     return p[2] + "." + p[1] + "." + p[0];
   }
 
+  function formatEntryTime(ts) {
+    var num = Number(ts) || 0;
+    if (!num) return "";
+    var d = new Date(num);
+    if (isNaN(d.getTime())) return "";
+    var hr = String(d.getHours());
+    var min = String(d.getMinutes());
+    if (hr.length < 2) hr = "0" + hr;
+    if (min.length < 2) min = "0" + min;
+    return hr + ":" + min;
+  }
+
   function parseNum(val) {
     var cleaned = String(val === undefined || val === null ? "" : val)
       .replace(",", ".")
@@ -506,8 +518,9 @@
         totalBoxes += parseNum(it.boxes);
       }
       var prod = !isOut ? findProductByName(it.name) : null;
+      var tStr = formatEntryTime(it.createdAt);
       return {
-        date: formatDisplayDate(it.date),
+        date: formatDisplayDate(it.date) + (tStr ? " " + tStr : ""),
         type: isOut ? "Расход" : "Приход",
         supplier: it.supplier || "",
         name: it.name || "",
@@ -1485,11 +1498,18 @@
 
     for (var i = 0; i < filtered.length; i++) {
       var item = filtered[i];
+      var timeStr = formatEntryTime(item.createdAt);
+      var dateCellHtml =
+        '<td style="white-space: nowrap;"><strong>' +
+        escapeHtml(formatDisplayDate(item.date)) +
+        "</strong>" +
+        (timeStr ? '<span class="cell-sub">' + escapeHtml(timeStr) + "</span>" : "") +
+        "</td>";
       if (item.type === "out") {
         fOutSum += parseNum(item.expense);
         html +=
           '<tr class="wh-row-out">' +
-            '<td style="white-space: nowrap;"><strong>' + escapeHtml(formatDisplayDate(item.date)) + "</strong></td>" +
+            dateCellHtml +
             "<td><strong>" + escapeHtml(item.supplier || "—") + "</strong></td>" +
             "<td><strong>" + escapeHtml(item.name) + '</strong><span class="cell-sub">Расход / Оплата</span></td>' +
             '<td class="num muted-text">—</td>' +
@@ -1519,7 +1539,7 @@
         }
         html +=
           '<tr class="wh-row-in">' +
-            '<td style="white-space: nowrap;"><strong>' + escapeHtml(formatDisplayDate(item.date)) + "</strong></td>" +
+            dateCellHtml +
             "<td><strong>" + escapeHtml(item.supplier || "—") + "</strong></td>" +
             "<td><strong>" + escapeHtml(item.name) + "</strong></td>" +
             '<td class="num"><strong>' + formatPlain(item.boxes) + "</strong></td>" +
@@ -1994,22 +2014,85 @@
   if (whBarcodeItemInput) whBarcodeItemInput.addEventListener("input", checkInlineBarcodeDupes);
   if (whBarcodeBoxInput) whBarcodeBoxInput.addEventListener("input", checkInlineBarcodeDupes);
 
-  function playScanBeep() {
+  var sharedScanAudioCtx = null;
+
+  function unlockScanAudio() {
     try {
       var AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      var ctx = new AudioCtx();
+      if (!AudioCtx) return null;
+      if (!sharedScanAudioCtx) {
+        sharedScanAudioCtx = new AudioCtx();
+      }
+      if (sharedScanAudioCtx.state === "suspended" && sharedScanAudioCtx.resume) {
+        sharedScanAudioCtx.resume().catch(function () {});
+      }
+      // Короткий бесшумный импульс для разблокировки звука на iOS Safari
+      var buf = sharedScanAudioCtx.createBuffer(1, 1, 22050);
+      var src = sharedScanAudioCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(sharedScanAudioCtx.destination);
+      if (src.start) src.start(0);
+      return sharedScanAudioCtx;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  document.addEventListener("touchstart", unlockScanAudio, { once: true, passive: true });
+  document.addEventListener("mousedown", unlockScanAudio, { once: true, passive: true });
+
+  function playScanBeep(kind) {
+    try {
+      var ctx = unlockScanAudio();
+      if (!ctx) return;
+      var now = ctx.currentTime;
+      var mode = kind || "ok";
+
+      if (mode === "error") {
+        var oscE = ctx.createOscillator();
+        var gainE = ctx.createGain();
+        oscE.type = "sawtooth";
+        oscE.frequency.setValueAtTime(300, now);
+        gainE.gain.setValueAtTime(0.28, now);
+        gainE.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        oscE.connect(gainE);
+        gainE.connect(ctx.destination);
+        oscE.start(now);
+        oscE.stop(now + 0.23);
+        if (navigator.vibrate) navigator.vibrate([80, 50, 80]);
+        return;
+      }
+
+      if (mode === "new") {
+        var oscN = ctx.createOscillator();
+        var gainN = ctx.createGain();
+        oscN.type = "triangle";
+        oscN.frequency.setValueAtTime(1350, now);
+        oscN.frequency.setValueAtTime(980, now + 0.08);
+        gainN.gain.setValueAtTime(0.32, now);
+        gainN.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+        oscN.connect(gainN);
+        gainN.connect(ctx.destination);
+        oscN.start(now);
+        oscN.stop(now + 0.2);
+        if (navigator.vibrate) navigator.vibrate(60);
+        return;
+      }
+
+      // Чёткий кассовый «ПИК!» сканера штрихкода
       var osc = ctx.createOscillator();
       var gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.value = 1100;
-      gain.gain.value = 0.08;
+      osc.type = "square";
+      osc.frequency.setValueAtTime(1850, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.26, now + 0.008);
+      gain.gain.setValueAtTime(0.26, now + 0.09);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.125);
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.start();
-      setTimeout(function () {
-        try { osc.stop(); ctx.close(); } catch (err) {}
-      }, 90);
+      osc.start(now);
+      osc.stop(now + 0.13);
+      if (navigator.vibrate) navigator.vibrate(50);
     } catch (e) {}
   }
 
@@ -2094,16 +2177,17 @@
   function handleScannedBarcode(rawCode, targetMode) {
     var code = cleanBarcode(rawCode);
     if (!code) return { keepOpen: false };
-    playScanBeep();
 
     if (targetMode === "item") {
       var curNameI = String(whNameInput.value || "").trim();
       var errI = validateProductBarcodes(code, whBarcodeBoxInput ? whBarcodeBoxInput.value : "", curNameI);
       if (errI) {
+        playScanBeep("error");
         alert(errI);
         showScanStatus("error", "⚠ " + escapeHtml(errI));
         return { keepOpen: false };
       }
+      playScanBeep("ok");
       if (whBarcodeItemInput) whBarcodeItemInput.value = code;
       checkInlineBarcodeDupes();
       showScanStatus("found", "✓ ШК товара: " + escapeHtml(code));
@@ -2113,10 +2197,12 @@
       var curNameB = String(whNameInput.value || "").trim();
       var errB = validateProductBarcodes(whBarcodeItemInput ? whBarcodeItemInput.value : "", code, curNameB);
       if (errB) {
+        playScanBeep("error");
         alert(errB);
         showScanStatus("error", "⚠ " + escapeHtml(errB));
         return { keepOpen: false };
       }
+      playScanBeep("ok");
       if (whBarcodeBoxInput) whBarcodeBoxInput.value = code;
       checkInlineBarcodeDupes();
       showScanStatus("found", "✓ ШК коробки: " + escapeHtml(code));
@@ -2130,6 +2216,7 @@
 
     var match = findProductByBarcode(code);
     if (match && match.product) {
+      playScanBeep("ok");
       var prod = match.product;
       var byText = match.matchedBy === "box" ? "по штрихкоду коробки" : "по штрихкоду товара";
       var currentName = String(whNameInput.value || "").trim().toLowerCase();
@@ -2167,6 +2254,7 @@
     }
 
     // Новый штрихкод — подставляем в поле ШК товара и предлагаем перекинуть в ШК коробки в 1 клик
+    playScanBeep("new");
     whNameInput.value = "";
     whPerBoxInput.value = "";
     whPriceInput.value = "";
@@ -2222,6 +2310,7 @@
 
   function openScannerModal(title, onResult, allowStream) {
     if (!whScannerModal) return;
+    unlockScanAudio();
     stopScannerCamera();
     activeScannerCallback = onResult;
     activeScannerAllowStream = !!allowStream;

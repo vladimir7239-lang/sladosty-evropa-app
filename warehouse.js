@@ -136,6 +136,11 @@
   var whScanBoxBtn = document.getElementById("whScanBoxBtn");
   var whStreamScanToggle = document.getElementById("whStreamScanToggle");
   var whScanStatusBadge = document.getElementById("whScanStatusBadge");
+  var whAiLookupBtn = document.getElementById("whAiLookupBtn");
+  var whAiSuggestBar = document.getElementById("whAiSuggestBar");
+  var whAiSuggestTitle = document.getElementById("whAiSuggestTitle");
+  var whAiSuggestChips = document.getElementById("whAiSuggestChips");
+  var whAiSuggestCloseBtn = document.getElementById("whAiSuggestCloseBtn");
   var whBoxesSelect = document.getElementById("whBoxesSelect");
   var whBoxesInput = document.getElementById("whBoxesInput");
   var whPerBoxInput = document.getElementById("whPerBoxInput");
@@ -991,6 +996,7 @@
       if (whBarcodeBoxInput) whBarcodeBoxInput.value = prod.barcodeBox || "";
     }
     whSuggestList.classList.add("hidden");
+    clearAiSuggestions();
     updateLiveSum();
     whBoxesInput.focus();
   }
@@ -1008,6 +1014,9 @@
       if (whBarcodeBoxInput && !whBarcodeBoxInput.value && exact.barcodeBox) {
         whBarcodeBoxInput.value = exact.barcodeBox;
       }
+      clearAiSuggestions();
+    } else {
+      scheduleDraftAiLookup();
     }
     updateLiveSum();
   });
@@ -1095,6 +1104,7 @@
       whScanStatusBadge.classList.add("hidden");
       whScanStatusBadge.innerHTML = "";
     }
+    clearAiSuggestions();
 
     whExpNameInput.value = "";
     whExpAmountInput.value = "";
@@ -2268,6 +2278,8 @@
       '<button type="button" class="wh-swap-bc-btn" data-wh-move-to-box="1">→ Это коробка</button>'
     );
     whNameInput.focus();
+    // Фоновый поиск названия: Open Food Facts -> Gemini Edge Function (не блокирует ручной ввод)
+    startBarcodeBackgroundLookup(code);
     return { keepOpen: false };
   }
 
@@ -2521,6 +2533,290 @@
       hidBuffer += e.key;
     }
   });
+
+  // ==================== ФОНОВЫЙ ПОИСК НАЗВАНИЯ (OPEN FOOD FACTS + GEMINI) ====================
+  var STORAGE_WH_LOOKUP_CACHE_KEY = "ipad_kassa_wh_lookup_cache_v1";
+  var activeLookupReqId = 0;
+  var draftLookupTimer = null;
+
+  function loadLookupCache() {
+    try {
+      var raw = localStorage.getItem(STORAGE_WH_LOOKUP_CACHE_KEY);
+      if (!raw) return {};
+      var parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveLookupCache(cacheObj) {
+    try {
+      var keys = Object.keys(cacheObj);
+      if (keys.length > 150) {
+        keys.slice(0, keys.length - 120).forEach(function (k) { delete cacheObj[k]; });
+      }
+      localStorage.setItem(STORAGE_WH_LOOKUP_CACHE_KEY, JSON.stringify(cacheObj));
+    } catch (e) {}
+  }
+
+  function sanitizeAiTitle(str) {
+    return String(str || "")
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/\b\d{8,14}\b/g, "") // Никогда не подставляем цифры штрихкода из ИИ
+      .replace(/\s{2,}/g, " ")
+      .trim();
+  }
+
+  function clearAiSuggestions() {
+    activeLookupReqId++;
+    if (draftLookupTimer) {
+      clearTimeout(draftLookupTimer);
+      draftLookupTimer = null;
+    }
+    if (whAiSuggestBar) whAiSuggestBar.classList.add("hidden");
+    if (whAiSuggestChips) whAiSuggestChips.innerHTML = "";
+    if (whAiLookupBtn) whAiLookupBtn.classList.add("hidden");
+  }
+
+  function showAiLoading(titleText) {
+    if (!whAiSuggestBar || !whAiSuggestChips) return;
+    if (whAiSuggestTitle) whAiSuggestTitle.textContent = titleText || "Ищу варианты названия...";
+    whAiSuggestChips.innerHTML = '<span class="wh-ai-loading">Можно вводить вручную — варианты появятся здесь...</span>';
+    whAiSuggestBar.classList.remove("hidden");
+  }
+
+  function renderAiChips(items, sourceTag, titleText) {
+    if (!whAiSuggestBar || !whAiSuggestChips) return;
+    var clean = [];
+    var seen = {};
+    for (var i = 0; i < (items || []).length; i++) {
+      var s = sanitizeAiTitle(items[i]);
+      var k = s.toLowerCase();
+      if (s.length >= 3 && !seen[k]) {
+        seen[k] = true;
+        clean.push(s);
+        if (clean.length >= 3) break;
+      }
+    }
+    if (!clean.length) {
+      whAiSuggestBar.classList.add("hidden");
+      whAiSuggestChips.innerHTML = "";
+      return;
+    }
+    if (whAiSuggestTitle) whAiSuggestTitle.textContent = titleText || "Нажмите, чтобы подставить название:";
+    var isOff = sourceTag === "OFF";
+    var html = "";
+    for (var j = 0; j < clean.length; j++) {
+      html +=
+        '<button type="button" class="wh-ai-chip' + (isOff ? " is-off" : "") + '" data-ai-pick="' + escapeHtml(clean[j]) + '">' +
+          "<span>" + escapeHtml(clean[j]) + "</span>" +
+          '<span class="wh-ai-chip-src">' + escapeHtml(sourceTag || "AI") + "</span>" +
+        "</button>";
+    }
+    whAiSuggestChips.innerHTML = html;
+    whAiSuggestBar.classList.remove("hidden");
+  }
+
+  if (whAiSuggestCloseBtn) {
+    whAiSuggestCloseBtn.addEventListener("click", function () {
+      activeLookupReqId++;
+      if (whAiSuggestBar) whAiSuggestBar.classList.add("hidden");
+    });
+  }
+
+  if (whAiSuggestChips) {
+    whAiSuggestChips.addEventListener("click", function (e) {
+      var btn = e.target && e.target.closest("[data-ai-pick]");
+      if (!btn) return;
+      var chosen = btn.getAttribute("data-ai-pick") || "";
+      if (!chosen) return;
+      whNameInput.value = chosen;
+      if (whAiSuggestBar) whAiSuggestBar.classList.add("hidden");
+      if (whAiLookupBtn) whAiLookupBtn.classList.add("hidden");
+      updateLiveSum();
+      if (!whPerBoxInput.value) {
+        whPerBoxInput.focus();
+      } else {
+        whBoxesInput.focus();
+      }
+    });
+  }
+
+  function fetchOpenFoodFacts(barcode) {
+    var url =
+      "https://world.openfoodfacts.org/api/v2/product/" +
+      encodeURIComponent(barcode) +
+      ".json?fields=product_name,product_name_ru,brands,quantity";
+
+    var timeoutPromise = new Promise(function (resolve) {
+      setTimeout(function () { resolve([]); }, 3500);
+    });
+
+    var fetchPromise = fetch(url)
+      .then(function (res) {
+        if (!res.ok) return null;
+        return res.json();
+      })
+      .then(function (data) {
+        if (!data || data.status !== 1 || !data.product) return [];
+        var p = data.product;
+        var baseName = String(p.product_name_ru || p.product_name || "").trim();
+        var brand = String(p.brands || "").split(",")[0].trim();
+        var qty = String(p.quantity || "").trim();
+        if (!baseName && !brand) return [];
+
+        var parts = [];
+        if (brand && baseName.toLowerCase().indexOf(brand.toLowerCase()) === -1) {
+          parts.push(brand);
+        }
+        if (baseName) parts.push(baseName);
+        if (qty && parts.join(" ").toLowerCase().indexOf(qty.toLowerCase()) === -1) {
+          parts.push(qty);
+        }
+        var full = sanitizeAiTitle(parts.join(" "));
+        return full.length >= 3 ? [full] : [];
+      })
+      .catch(function () {
+        return [];
+      });
+
+    return Promise.race([fetchPromise, timeoutPromise]);
+  }
+
+  function fetchGeminiProductLookup(payload) {
+    var cfg = loadCloudConfig();
+    if (!cfg.url || !cfg.key) return Promise.resolve([]);
+    var getToken =
+      window.KASSA_AUTH && window.KASSA_AUTH.ensureValidToken
+        ? window.KASSA_AUTH.ensureValidToken()
+        : Promise.resolve(cfg.key);
+
+    return getToken
+      .then(function (authToken) {
+        var fnUrl = cfg.url.replace(/\/+$/, "") + "/functions/v1/lookup-product";
+        return fetch(fnUrl, {
+          method: "POST",
+          headers: {
+            apikey: cfg.key,
+            Authorization: "Bearer " + authToken,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(payload || {})
+        });
+      })
+      .then(function (res) {
+        if (!res || !res.ok) return [];
+        return res.json();
+      })
+      .then(function (data) {
+        return data && Array.isArray(data.suggestions) ? data.suggestions : [];
+      })
+      .catch(function () {
+        return [];
+      });
+  }
+
+  function startBarcodeBackgroundLookup(barcode) {
+    var bc = cleanBarcode(barcode);
+    if (!bc || bc.length < 6) return;
+
+    var cache = loadLookupCache();
+    var cacheKey = "bc:" + bc;
+    if (cache[cacheKey] && Array.isArray(cache[cacheKey].items) && cache[cacheKey].items.length) {
+      renderAiChips(cache[cacheKey].items, cache[cacheKey].src || "AI", "Найдено по штрихкоду (нажмите для подстановки):");
+      return;
+    }
+
+    var myReqId = ++activeLookupReqId;
+    showAiLoading("🔍 Ищу товар по штрихкоду (Open Food Facts)...");
+
+    fetchOpenFoodFacts(bc).then(function (offItems) {
+      if (myReqId !== activeLookupReqId) return;
+      if (offItems && offItems.length) {
+        cache[cacheKey] = { items: offItems, src: "OFF" };
+        saveLookupCache(cache);
+        renderAiChips(offItems, "OFF", "Найдено по штрихкоду (нажмите для подстановки):");
+        return;
+      }
+
+      // Open Food Facts не нашёл — фоновый запрос в Gemini Edge Function
+      showAiLoading("✨ Ищу точное название через Gemini + Google...");
+      fetchGeminiProductLookup({ barcode: bc }).then(function (aiItems) {
+        if (myReqId !== activeLookupReqId) return;
+        if (aiItems && aiItems.length) {
+          cache[cacheKey] = { items: aiItems, src: "AI" };
+          saveLookupCache(cache);
+          renderAiChips(aiItems, "AI", "Варианты по штрихкоду (нажмите для подстановки):");
+        } else {
+          if (whAiSuggestBar) whAiSuggestBar.classList.add("hidden");
+        }
+      });
+    });
+  }
+
+  function startQueryBackgroundLookup(queryText) {
+    var q = String(queryText || "").trim();
+    if (q.length < 4 || findProductByName(q)) return;
+
+    var cache = loadLookupCache();
+    var cacheKey = "q:" + q.toLowerCase();
+    if (cache[cacheKey] && Array.isArray(cache[cacheKey].items) && cache[cacheKey].items.length) {
+      renderAiChips(cache[cacheKey].items, "AI", "Варианты названия (нажмите для подстановки):");
+      return;
+    }
+
+    var myReqId = ++activeLookupReqId;
+    showAiLoading("✨ Подбираю точные варианты названия (Gemini)...");
+
+    fetchGeminiProductLookup({ query: q }).then(function (aiItems) {
+      if (myReqId !== activeLookupReqId) return;
+      if (aiItems && aiItems.length) {
+        cache[cacheKey] = { items: aiItems, src: "AI" };
+        saveLookupCache(cache);
+        renderAiChips(aiItems, "AI", "Варианты названия (нажмите для подстановки):");
+      } else {
+        if (whAiSuggestBar) whAiSuggestBar.classList.add("hidden");
+      }
+    });
+  }
+
+  function scheduleDraftAiLookup() {
+    if (draftLookupTimer) {
+      clearTimeout(draftLookupTimer);
+      draftLookupTimer = null;
+    }
+    var txt = String(whNameInput.value || "").trim();
+    var isNew = txt.length >= 4 && !findProductByName(txt);
+    if (whAiLookupBtn) {
+      whAiLookupBtn.classList.toggle("hidden", !isNew);
+    }
+    if (!isNew) {
+      if (whAiSuggestBar && !cleanBarcode(whBarcodeItemInput ? whBarcodeItemInput.value : "") && !cleanBarcode(whBarcodeBoxInput ? whBarcodeBoxInput.value : "")) {
+        whAiSuggestBar.classList.add("hidden");
+      }
+      return;
+    }
+
+    // Автоматически запускаем фоновый подбор, если в черновике есть бренд/текст И цифра веса (напр. «Киндер дед мороз 110 гр»)
+    if (txt.length >= 6 && /\d/.test(txt)) {
+      draftLookupTimer = setTimeout(function () {
+        var latest = String(whNameInput.value || "").trim();
+        if (latest === txt && !findProductByName(latest)) {
+          startQueryBackgroundLookup(latest);
+        }
+      }, 950);
+    }
+  }
+
+  if (whAiLookupBtn) {
+    whAiLookupBtn.addEventListener("click", function () {
+      var txt = String(whNameInput.value || "").trim();
+      if (txt.length >= 4) {
+        startQueryBackgroundLookup(txt);
+      }
+    });
+  }
 
   // Инициализация и синхронизация с облаком Supabase
   populateBoxesDropdown();

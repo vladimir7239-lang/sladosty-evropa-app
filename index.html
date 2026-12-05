@@ -805,7 +805,10 @@
               <div class="wh-step-card wh-step-product">
                 <div class="wh-step-head">
                   <span class="wh-step-title">1. Товар</span>
-                  <span id="whProductBadgeHint" class="field-hint" style="margin: 0;">Начните вводить название или отсканируйте штрихкод</span>
+                  <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <button type="button" id="whAiLookupBtn" class="btn-link wh-ai-trigger-link hidden" title="Подобрать точное название через Gemini + Google">✨ Подобрать название</button>
+                    <span id="whProductBadgeHint" class="field-hint" style="margin: 0;">Начните вводить название или отсканируйте штрихкод</span>
+                  </div>
                 </div>
                 <div class="wh-product-main-row">
                   <div class="wh-autocomplete-wrap" style="flex: 1; min-width: 240px;">
@@ -829,6 +832,13 @@
                     <input type="checkbox" id="whStreamScanToggle">
                     <span>Поток (+1 кор.)</span>
                   </label>
+                </div>
+                <div id="whAiSuggestBar" class="wh-ai-suggest-bar hidden">
+                  <div class="wh-ai-suggest-head">
+                    <span id="whAiSuggestTitle" class="wh-ai-suggest-title">Подсказки названия</span>
+                    <button type="button" id="whAiSuggestCloseBtn" class="wh-ai-close-btn" title="Скрыть подсказки">✕</button>
+                  </div>
+                  <div id="whAiSuggestChips" class="wh-ai-suggest-chips"></div>
                 </div>
                 <div id="whScanStatusBadge" class="wh-scan-status hidden" style="margin-top: 8px;"></div>
               </div>

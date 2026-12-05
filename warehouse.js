@@ -141,6 +141,22 @@
   var whAiSuggestTitle = document.getElementById("whAiSuggestTitle");
   var whAiSuggestChips = document.getElementById("whAiSuggestChips");
   var whAiSuggestCloseBtn = document.getElementById("whAiSuggestCloseBtn");
+  var whPhotoThumbBox = document.getElementById("whPhotoThumbBox");
+  var whPhotoPlaceholder = document.getElementById("whPhotoPlaceholder");
+  var whPhotoPreviewImg = document.getElementById("whPhotoPreviewImg");
+  var whPhotoCameraInput = document.getElementById("whPhotoCameraInput");
+  var whPhotoGalleryInput = document.getElementById("whPhotoGalleryInput");
+  var whPhotoIdentifyBtn = document.getElementById("whPhotoIdentifyBtn");
+  var whPhotoRemoveBtn = document.getElementById("whPhotoRemoveBtn");
+  var whPhotoStatusText = document.getElementById("whPhotoStatusText");
+  var whPhotoLightbox = document.getElementById("whPhotoLightbox");
+  var whPhotoLightboxImg = document.getElementById("whPhotoLightboxImg");
+  var whPhotoLightboxCaption = document.getElementById("whPhotoLightboxCaption");
+  var whPhotoLightboxClose = document.getElementById("whPhotoLightboxClose");
+  var currentPhotoUrl = "";
+  var currentPhotoBase64 = "";
+  var photoUploading = false;
+  var photoCleared = false;
   var whBoxesSelect = document.getElementById("whBoxesSelect");
   var whBoxesInput = document.getElementById("whBoxesInput");
   var whPerBoxInput = document.getElementById("whPerBoxInput");
@@ -290,7 +306,8 @@
       priceDate: priceDate,
       priceHistory: priceHistory,
       barcodeItem: String(p.barcodeItem || "").trim(),
-      barcodeBox: String(p.barcodeBox || "").trim()
+      barcodeBox: String(p.barcodeBox || "").trim(),
+      photoUrl: String(p.photoUrl || "").trim()
     };
   }
 
@@ -536,7 +553,8 @@
         expense: isOut ? Math.round(parseNum(it.expense)) : "",
         comment: it.comment || "",
         barcodeItem: prod ? (prod.barcodeItem || "") : "",
-        barcodeBox: prod ? (prod.barcodeBox || "") : ""
+        barcodeBox: prod ? (prod.barcodeBox || "") : "",
+        photoUrl: prod ? (prod.photoUrl || "") : ""
       };
     });
 
@@ -994,6 +1012,7 @@
       whPriceInput.value = String(prod.price);
       if (whBarcodeItemInput) whBarcodeItemInput.value = prod.barcodeItem || "";
       if (whBarcodeBoxInput) whBarcodeBoxInput.value = prod.barcodeBox || "";
+      setFormPhotoUI(prod.photoUrl || "", "", prod.photoUrl ? "Фото загружено из базы товаров" : "");
     }
     whSuggestList.classList.add("hidden");
     clearAiSuggestions();
@@ -1104,6 +1123,7 @@
       whScanStatusBadge.classList.add("hidden");
       whScanStatusBadge.innerHTML = "";
     }
+    setFormPhotoUI("", "", "");
     clearAiSuggestions();
 
     whExpNameInput.value = "";
@@ -1152,6 +1172,10 @@
         alert("Укажите количество коробок и штук в коробке.");
         return;
       }
+      if (photoUploading) {
+        alert("Фото ещё загружается в облако (1–2 сек). Повторите нажатие через секунду.");
+        return;
+      }
 
       // Защита от дубля штрихкодов
       var bcItem = whBarcodeItemInput ? cleanBarcode(whBarcodeItemInput.value) : "";
@@ -1163,7 +1187,7 @@
         return;
       }
 
-      // Автоматически сохраняем товар и обновляем историю цен, фасовок и штрихкоды
+      // Автоматически сохраняем товар и обновляем историю цен, фасовок, штрихкоды и фото
       var prod = findProductByName(name);
       if (!prod) {
         products.push(normalizeProduct({
@@ -1175,7 +1199,8 @@
           priceDate: dateIso,
           priceHistory: [{ value: price, date: dateIso }],
           barcodeItem: bcItem,
-          barcodeBox: bcBox
+          barcodeBox: bcBox,
+          photoUrl: currentPhotoUrl || ""
         }));
         saveProducts();
       } else {
@@ -1191,6 +1216,11 @@
         }
         if (bcItem) prod.barcodeItem = bcItem;
         if (bcBox) prod.barcodeBox = bcBox;
+        if (currentPhotoUrl) {
+          prod.photoUrl = currentPhotoUrl;
+        } else if (photoCleared) {
+          prod.photoUrl = "";
+        }
         saveProducts();
       }
 
@@ -1547,11 +1577,21 @@
             priceCls = " wh-price-diff";
           }
         }
+        var thumbHtml =
+          prod && prod.photoUrl
+            ? '<img class="wh-table-thumb" src="' +
+              escapeHtml(prod.photoUrl) +
+              '" alt="" data-wh-zoom="' +
+              escapeHtml(prod.photoUrl) +
+              '" data-wh-zoom-cap="' +
+              escapeHtml(item.name) +
+              '">'
+            : "";
         html +=
           '<tr class="wh-row-in">' +
             dateCellHtml +
             "<td><strong>" + escapeHtml(item.supplier || "—") + "</strong></td>" +
-            "<td><strong>" + escapeHtml(item.name) + "</strong></td>" +
+            '<td><div class="wh-name-with-thumb">' + thumbHtml + "<strong>" + escapeHtml(item.name) + "</strong></div></td>" +
             '<td class="num"><strong>' + formatPlain(item.boxes) + "</strong></td>" +
             '<td class="num">' + formatPlain(item.perBox) + "</td>" +
             '<td class="num' + priceCls + '">' + formatPlain(item.price) + " ₸" + basePriceHint + "</td>" +
@@ -1582,8 +1622,13 @@
       "</tr>";
   }
 
-  // Редактирование и удаление записей таблицы
+  // Редактирование, просмотр фото и удаление записей таблицы
   warehouseTableBody.addEventListener("click", function (e) {
+    var zoomUrl = e.target && e.target.getAttribute("data-wh-zoom");
+    if (zoomUrl) {
+      openPhotoLightbox(zoomUrl, e.target.getAttribute("data-wh-zoom-cap") || "");
+      return;
+    }
     var editId = e.target && e.target.getAttribute("data-wh-edit");
     if (editId) {
       for (var i = 0; i < entries.length; i++) {
@@ -1616,6 +1661,11 @@
             var editProd = findProductByName(it.name);
             if (whBarcodeItemInput) whBarcodeItemInput.value = editProd ? (editProd.barcodeItem || "") : "";
             if (whBarcodeBoxInput) whBarcodeBoxInput.value = editProd ? (editProd.barcodeBox || "") : "";
+            setFormPhotoUI(
+              editProd && editProd.photoUrl ? editProd.photoUrl : "",
+              "",
+              editProd && editProd.photoUrl ? "Фото из базы товаров" : ""
+            );
             whPerBoxInput.value = String(it.perBox || "");
             whPriceInput.value = String(it.price || "");
             whCommentInput.value = it.comment || "";
@@ -1826,15 +1876,21 @@
           if (p.barcodeBox) bcTags += '<span class="wh-bc-tag is-box">Коробка: ' + escapeHtml(p.barcodeBox) + "</span>";
           bcTags += "</div>";
         }
+        var pThumb = p.photoUrl
+          ? '<img class="wh-table-thumb" src="' + escapeHtml(p.photoUrl) + '" alt="" data-wh-zoom="' + escapeHtml(p.photoUrl) + '" data-wh-zoom-cap="' + escapeHtml(p.name) + '">'
+          : "";
         html +=
           '<div class="crud-item">' +
-            '<span class="crud-name">' +
-              escapeHtml(p.name) +
-              '<span class="cell-sub" style="margin-top:2px;">' +
-                p.perBox + " шт/кор (от " + formatDisplayDate(p.perBoxDate) + ") · " +
-                formatMoney(p.price) + " (от " + formatDisplayDate(p.priceDate) + ")" + histNote +
+            '<span class="crud-name" style="display:flex; align-items:center; gap:9px;">' +
+              pThumb +
+              '<span>' +
+                escapeHtml(p.name) +
+                '<span class="cell-sub" style="margin-top:2px;">' +
+                  p.perBox + " шт/кор (от " + formatDisplayDate(p.perBoxDate) + ") · " +
+                  formatMoney(p.price) + " (от " + formatDisplayDate(p.priceDate) + ")" + histNote +
+                "</span>" +
+                bcTags +
               "</span>" +
-              bcTags +
             "</span>" +
             '<div class="crud-btns">' +
               '<button type="button" class="crud-btn" data-whp-edit="' + i + '">Изменить</button>' +
@@ -1906,6 +1962,11 @@
   whProductsList.addEventListener("click", function (e) {
     var t = e.target;
     if (!t) return;
+    var zUrl = t.getAttribute("data-wh-zoom");
+    if (zUrl) {
+      openPhotoLightbox(zUrl, t.getAttribute("data-wh-zoom-cap") || "");
+      return;
+    }
     var scanTarget = t.getAttribute("data-whp-scan");
     if (scanTarget === "editItem") {
       openScannerModal("Сканировать штрихкод товара", function (code) {
@@ -2816,6 +2877,282 @@
         startQueryBackgroundLookup(txt);
       }
     });
+  }
+
+  // ==================== ФОТО ТОВАРА (СЖАТИЕ CANVAS + SUPABASE STORAGE + GEMINI VISION) ====================
+  function openPhotoLightbox(url, caption) {
+    if (!whPhotoLightbox || !whPhotoLightboxImg || !url) return;
+    whPhotoLightboxImg.src = url;
+    if (whPhotoLightboxCaption) whPhotoLightboxCaption.textContent = caption || "";
+    whPhotoLightbox.classList.remove("hidden");
+  }
+
+  function closePhotoLightbox() {
+    if (!whPhotoLightbox) return;
+    whPhotoLightbox.classList.add("hidden");
+    if (whPhotoLightboxImg) whPhotoLightboxImg.src = "";
+  }
+
+  if (whPhotoLightboxClose) whPhotoLightboxClose.addEventListener("click", closePhotoLightbox);
+  if (whPhotoLightbox) {
+    whPhotoLightbox.addEventListener("click", function (e) {
+      if (e.target === whPhotoLightbox) closePhotoLightbox();
+    });
+  }
+
+  function setFormPhotoUI(url, base64, statusMsg) {
+    currentPhotoUrl = url || "";
+    currentPhotoBase64 = base64 || "";
+    photoCleared = false;
+
+    var previewSrc = base64 ? "data:image/jpeg;base64," + base64 : currentPhotoUrl;
+    if (previewSrc) {
+      if (whPhotoPreviewImg) {
+        whPhotoPreviewImg.src = previewSrc;
+        whPhotoPreviewImg.classList.remove("hidden");
+      }
+      if (whPhotoPlaceholder) whPhotoPlaceholder.classList.add("hidden");
+      if (whPhotoRemoveBtn) whPhotoRemoveBtn.classList.remove("hidden");
+      if (whPhotoIdentifyBtn) whPhotoIdentifyBtn.classList.remove("hidden");
+    } else {
+      if (whPhotoPreviewImg) {
+        whPhotoPreviewImg.src = "";
+        whPhotoPreviewImg.classList.add("hidden");
+      }
+      if (whPhotoPlaceholder) whPhotoPlaceholder.classList.remove("hidden");
+      if (whPhotoRemoveBtn) whPhotoRemoveBtn.classList.add("hidden");
+      if (whPhotoIdentifyBtn) whPhotoIdentifyBtn.classList.add("hidden");
+    }
+
+    if (whPhotoStatusText) {
+      whPhotoStatusText.textContent =
+        statusMsg || "Фото товара необязательно (сжимается автоматически до ~800px)";
+    }
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    var parts = dataUrl.split(",");
+    var mimeMatch = parts[0].match(/:(.*?);/);
+    var mime = mimeMatch ? mimeMatch[1] : "image/jpeg";
+    var bstr = atob(parts[1]);
+    var n = bstr.length;
+    var u8 = new Uint8Array(n);
+    while (n--) {
+      u8[n] = bstr.charCodeAt(n);
+    }
+    return new Blob([u8], { type: mime });
+  }
+
+  function compressImageFile(file, maxSide, quality) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error("read-error")); };
+      reader.onload = function (ev) {
+        var img = new Image();
+        img.onerror = function () { reject(new Error("img-error")); };
+        img.onload = function () {
+          var w = img.naturalWidth || img.width;
+          var h = img.naturalHeight || img.height;
+          var limit = maxSide || 800;
+          if (w > limit || h > limit) {
+            if (w >= h) {
+              h = Math.round((h * limit) / w);
+              w = limit;
+            } else {
+              w = Math.round((w * limit) / h);
+              h = limit;
+            }
+          }
+          var canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          var ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+
+          var q = typeof quality === "number" ? quality : 0.75;
+          var dataUrl = canvas.toDataURL("image/jpeg", q);
+          var blob = dataUrlToBlob(dataUrl);
+          var base64 = dataUrl.split(",")[1] || "";
+          resolve({
+            blob: blob,
+            dataUrl: dataUrl,
+            base64: base64,
+            sizeKb: Math.max(1, Math.round(blob.size / 1024)),
+            width: w,
+            height: h
+          });
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function uploadProductPhotoToSupabase(blob) {
+    var cfg = loadCloudConfig();
+    if (!cfg.url || !cfg.key) return Promise.reject(new Error("no-cloud-config"));
+    var getToken =
+      window.KASSA_AUTH && window.KASSA_AUTH.ensureValidToken
+        ? window.KASSA_AUTH.ensureValidToken()
+        : Promise.resolve(cfg.key);
+
+    var fileName = "wh_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7) + ".jpg";
+    var base = cfg.url.replace(/\/+$/, "");
+
+    return getToken.then(function (authToken) {
+      var uploadUrl = base + "/storage/v1/object/product-photos/" + encodeURIComponent(fileName);
+      return fetch(uploadUrl, {
+        method: "POST",
+        headers: {
+          apikey: cfg.key,
+          Authorization: "Bearer " + authToken,
+          "Content-Type": "image/jpeg",
+          "x-upsert": "true"
+        },
+        body: blob
+      }).then(function (res) {
+        if (!res.ok) {
+          return res.text().then(function (txt) {
+            throw new Error("HTTP " + res.status + ": " + txt);
+          });
+        }
+        return base + "/storage/v1/object/public/product-photos/" + encodeURIComponent(fileName);
+      });
+    });
+  }
+
+  function handleFormPhotoFile(file) {
+    if (!file) return;
+    photoUploading = true;
+    if (whPhotoStatusText) whPhotoStatusText.textContent = "Сжимаю фото...";
+
+    compressImageFile(file, 800, 0.75)
+      .then(function (comp) {
+        setFormPhotoUI(currentPhotoUrl, comp.base64, "Сжато до " + comp.sizeKb + " КБ (" + comp.width + "×" + comp.height + ") · Загружаю в облако...");
+        return uploadProductPhotoToSupabase(comp.blob).then(function (publicUrl) {
+          photoUploading = false;
+          currentPhotoUrl = publicUrl;
+          photoCleared = false;
+          if (whPhotoStatusText) {
+            whPhotoStatusText.textContent = "Сжато до " + comp.sizeKb + " КБ · Загружено в облако ✓";
+          }
+          // Если в форме уже выбран существующий товар — сразу обновляем его photoUrl в базе
+          var existingP = findProductByName(whNameInput.value);
+          if (existingP) {
+            existingP.photoUrl = publicUrl;
+            saveProducts();
+            renderWarehouseTable();
+          }
+        });
+      })
+      .catch(function () {
+        photoUploading = false;
+        if (whPhotoStatusText) {
+          whPhotoStatusText.textContent = "Не удалось загрузить фото в облако (проверьте интернет или авторизацию).";
+        }
+      });
+  }
+
+  if (whPhotoCameraInput) {
+    whPhotoCameraInput.addEventListener("change", function () {
+      var f = whPhotoCameraInput.files && whPhotoCameraInput.files[0];
+      whPhotoCameraInput.value = "";
+      if (f) handleFormPhotoFile(f);
+    });
+  }
+
+  if (whPhotoGalleryInput) {
+    whPhotoGalleryInput.addEventListener("change", function () {
+      var f = whPhotoGalleryInput.files && whPhotoGalleryInput.files[0];
+      whPhotoGalleryInput.value = "";
+      if (f) handleFormPhotoFile(f);
+    });
+  }
+
+  if (whPhotoRemoveBtn) {
+    whPhotoRemoveBtn.addEventListener("click", function () {
+      setFormPhotoUI("", "", "Фото удалено");
+      photoCleared = true;
+      var existingP = findProductByName(whNameInput.value);
+      if (existingP && existingP.photoUrl) {
+        existingP.photoUrl = "";
+        saveProducts();
+        renderWarehouseTable();
+      }
+    });
+  }
+
+  if (whPhotoThumbBox) {
+    whPhotoThumbBox.addEventListener("click", function () {
+      var src = currentPhotoBase64 ? "data:image/jpeg;base64," + currentPhotoBase64 : currentPhotoUrl;
+      if (src) {
+        openPhotoLightbox(src, whNameInput.value || "Фото товара");
+      }
+    });
+  }
+
+  function urlToBase64Jpeg(url) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onerror = function () { reject(new Error("cors-img-error")); };
+      img.onload = function () {
+        try {
+          var canvas = document.createElement("canvas");
+          var w = img.naturalWidth || img.width;
+          var h = img.naturalHeight || img.height;
+          if (w > 800 || h > 800) {
+            if (w >= h) { h = Math.round((h * 800) / w); w = 800; }
+            else { w = Math.round((w * 800) / h); h = 800; }
+          }
+          canvas.width = w;
+          canvas.height = h;
+          var ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          var dataUrl = canvas.toDataURL("image/jpeg", 0.75);
+          resolve(dataUrl.split(",")[1] || "");
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.src = url;
+    });
+  }
+
+  function identifyNameByPhoto() {
+    var getB64 = currentPhotoBase64
+      ? Promise.resolve(currentPhotoBase64)
+      : currentPhotoUrl
+      ? urlToBase64Jpeg(currentPhotoUrl)
+      : Promise.resolve("");
+
+    var myReqId = ++activeLookupReqId;
+    showAiLoading("✨ Анализирую фото товара через Gemini...");
+
+    getB64
+      .then(function (b64) {
+        if (myReqId !== activeLookupReqId) return [];
+        if (!b64) return [];
+        return fetchGeminiProductLookup({ imageBase64: b64, imageMime: "image/jpeg" });
+      })
+      .then(function (aiItems) {
+        if (myReqId !== activeLookupReqId) return;
+        if (aiItems && aiItems.length) {
+          renderAiChips(aiItems, "AI", "Распознано по фото (нажмите для подстановки):");
+        } else {
+          showAiLoading("Не удалось распознать название на фото — введите вручную.");
+        }
+      })
+      .catch(function () {
+        if (myReqId !== activeLookupReqId) return;
+        if (whAiSuggestBar) whAiSuggestBar.classList.add("hidden");
+      });
+  }
+
+  if (whPhotoIdentifyBtn) {
+    whPhotoIdentifyBtn.addEventListener("click", identifyNameByPhoto);
   }
 
   // Инициализация и синхронизация с облаком Supabase

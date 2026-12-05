@@ -127,15 +127,24 @@ function doPost(e) {
         "Расход (₸)",
         "ШК товара",
         "ШК коробки",
-        "Комментарий"
+        "Комментарий",
+        "Фото"
       ];
 
       var whData = [whHeaders];
       var whRowColors = [];
+      var whPhotoRows = [];
 
       for (var w = 0; w < whEntries.length; w++) {
         var it = whEntries[w];
         var isOut = it.type === "Расход" || it.type === "out";
+        var photoUrl = String(it.photoUrl || "").trim();
+        var photoFormula = "";
+        if (photoUrl.indexOf("https://") === 0 || photoUrl.indexOf("http://") === 0) {
+          var safeUrl = photoUrl.replace(/"/g, "");
+          photoFormula = '=IMAGE("' + safeUrl + '")';
+          whPhotoRows.push(w + 2);
+        }
         whData.push([
           it.date || "",
           isOut ? "Расход" : "Приход",
@@ -148,7 +157,8 @@ function doPost(e) {
           isOut ? (Number(it.expense) || 0) : "",
           String(it.barcodeItem || ""),
           String(it.barcodeBox || ""),
-          it.comment || ""
+          it.comment || "",
+          photoFormula
         ]);
         var wBg = isOut ? "#fff4e5" : "#f0faf2";
         var wBgArr = [];
@@ -169,7 +179,8 @@ function doPost(e) {
           Number(whSum.totalExpense) || 0,
           "",
           "",
-          "Баланс: " + (Number(whSum.balance) || 0) + " ₸"
+          "Баланс: " + (Number(whSum.balance) || 0) + " ₸",
+          ""
         ]);
       }
 
@@ -185,6 +196,13 @@ function doPost(e) {
         whSheet.getRange(2, 1, whRowColors.length, whHeaders.length).setBackgrounds(whRowColors);
         // Штрихкоды как текст, чтобы 13-значные коды не превращались в 5.00E+12
         whSheet.getRange(2, 10, whRowColors.length, 2).setNumberFormat("@");
+      }
+
+      if (whPhotoRows.length > 0) {
+        whSheet.setColumnWidth(13, 84);
+        for (var pr = 0; pr < whPhotoRows.length; pr++) {
+          whSheet.setRowHeight(whPhotoRows[pr], 58);
+        }
       }
 
       if (whEntries.length > 0) {

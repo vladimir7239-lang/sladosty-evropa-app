@@ -65,7 +65,7 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  let body: { barcode?: string; query?: string } = {};
+  let body: { barcode?: string; query?: string; imageBase64?: string; imageMime?: string } = {};
   try {
     body = await req.json();
   } catch {
@@ -77,15 +77,19 @@ Deno.serve(async (req: Request) => {
 
   const barcode = String(body.barcode || "").replace(/\s+/g, "").trim();
   const query = String(body.query || "").trim();
+  const imageBase64 = String(body.imageBase64 || "").replace(/^data:[^;]+;base64,/, "").trim();
+  const imageMime = String(body.imageMime || "image/jpeg").trim() || "image/jpeg";
 
-  if (!barcode && !query) {
+  if (!barcode && !query && !imageBase64) {
     return new Response(JSON.stringify({ suggestions: [], source: "gemini" }), {
       status: 200,
       headers: corsHeaders,
     });
   }
 
-  const userTask = barcode
+  const userTask = imageBase64
+    ? `Посмотри на фото упаковки или коробки товара (сладости/кондитерские изделия). Прочитай бренд, название, вкус и вес (если виден на упаковке) и верни 2–3 аккуратных коротких варианта названия на русском языке в формате «Бренд Название/вкус Вес (гр/г/кг/мл)». Если на фото не видно товара — верни [].`
+    : barcode
     ? `Найди реальный товар по штрихкоду "${barcode}" через Google Search. Если найдёшь — верни 1–3 аккуратных коротких варианта названия этого товара на русском языке в формате «Бренд Название/вкус Вес (гр/г/кг/мл)». Если достоверной информации по штрихкоду нет — верни пустой массив [].`
     : `Пользователь на складе сладостей ввёл черновик названия товара: "${query}". Найди и подбери через Google Search 2–3 точных, аккуратных, нормализованных варианта названия этого товара на русском языке в формате «Бренд Название/вкус Вес (гр/г/кг/мл)».`;
 
@@ -95,26 +99,69 @@ Deno.serve(async (req: Request) => {
     "ПРАВИЛА:\n" +
     "1. Максимум 3 коротких, понятных названия на русском языке (бренд можно оставить латиницей или кириллицей, как привычнее в магазине, + вкус/тип + вес, например: «Kinder Дед Мороз шоколадная фигурка 110 гр»).\n" +
     "2. НИКОГДА не включай в ответ цифры штрихкода и НИКОГДА не выдумывай штрихкоды.\n" +
-    "3. Если по штрихкоду не найдено реального товара — верни {\"suggestions\": []}.";
+    "3. Если товар не удалось достоверно определить — верни {\"suggestions\": []}.";
 
   try {
     const geminiUrl =
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" +
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" +
       encodeURIComponent(geminiKey);
 
-    const geminiResp = await fetch(geminiUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: systemInstruction }] },
-        contents: [{ role: "user", parts: [{ text: userTask }] }],
-        tools: [{ google_search: {} }],
-        generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: 300,
+    const userParts: Array<Record<string, unknown>> = [{ text: userTask }];
+    if (imageBase64) {
+      userParts.push({
+        inline_data: {
+          mime_type: imageMime,
+          data: imageBase64,
         },
-      }),
-    });
+      });
+    }
+
+    const basePayload = {
+      system_instruction: { parts: [{ text: systemInstruction }] },
+      contents: [{ role: "user", parts: userParts }],
+      generationConfig: {
+        temperature: 0.2,
+        maxOutputTokens: 300,
+      },
+    };
+
+    let geminiResp: Response;
+    if (imageBase64) {
+      // Распознавание по фото работает напрямую через мультимодальную gemini-3.5-flash-lite (без google_search)
+      geminiResp = await fetch(geminiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(basePayload),
+      });
+    } else {
+      // 1. Сначала пробуем с Google Search Grounding (работает при наличии квоты/биллинга)
+      geminiResp = await fetch(geminiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...basePayload,
+          tools: [{ google_search: {} }],
+        }),
+      });
+
+      // 2. Если на бесплатном тарифе квота Google Search Grounding = 0 (429):
+      //    - для черновика названия (query) делаем фоллбэк на gemini-3.5-flash-lite без google_search (нормализация бренда/веса)
+      //    - для штрихкода без поиска НЕ гадаем (возвращаем пустой список, чтобы не придумывать товар)
+      if (!geminiResp.ok && geminiResp.status === 429) {
+        if (query && !barcode) {
+          geminiResp = await fetch(geminiUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(basePayload),
+          });
+        } else {
+          return new Response(
+            JSON.stringify({ suggestions: [], source: "gemini", note: "search_quota_exceeded" }),
+            { status: 200, headers: corsHeaders }
+          );
+        }
+      }
+    }
 
     if (!geminiResp.ok) {
       const errText = await geminiResp.text();

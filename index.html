@@ -877,11 +877,11 @@
                 </div>
               </div>
 
-              <!-- Шаг 3: Штрихкоды (товар + коробка) -->
+              <!-- Шаг 3: Штрихкоды и фото товара -->
               <div class="wh-step-card wh-step-barcodes">
                 <div class="wh-step-head">
-                  <span class="wh-step-title">3. Штрихкоды</span>
-                  <span class="field-hint" style="margin: 0;">Заполняются автоматически из базы или привязываются к новому товару</span>
+                  <span class="wh-step-title">3. Штрихкоды и фото товара</span>
+                  <span class="field-hint" style="margin: 0;">Сохраняются в карточку товара и передаются в Google Таблицу</span>
                 </div>
                 <div class="wh-barcodes-grid">
                   <div class="field-group">
@@ -897,6 +897,29 @@
                       <input type="text" id="whBarcodeBoxInput" class="ui-input wh-barcode-input" inputmode="numeric" placeholder="Штрихкод на оригинальной коробке" autocomplete="off">
                       <button type="button" id="whScanBoxBtn" class="wh-mini-scan-btn" title="Сканировать штрихкод коробки">📷</button>
                     </div>
+                  </div>
+                </div>
+
+                <!-- Фото товара (камера / галерея + превью + определить по фото) -->
+                <div class="wh-photo-strip">
+                  <div id="whPhotoThumbBox" class="wh-photo-thumb-box" title="Нажмите, чтобы увеличить фото">
+                    <span id="whPhotoPlaceholder" class="wh-photo-placeholder">🖼</span>
+                    <img id="whPhotoPreviewImg" class="wh-photo-preview-img hidden" alt="Фото товара">
+                  </div>
+                  <div class="wh-photo-controls">
+                    <div class="wh-photo-btns">
+                      <label class="btn btn-secondary btn-compact wh-photo-btn" title="Сфотографировать товар на камеру">
+                        📷 Камера
+                        <input type="file" id="whPhotoCameraInput" accept="image/*" capture="environment" class="hidden">
+                      </label>
+                      <label class="btn btn-secondary btn-compact wh-photo-btn" title="Выбрать фото из галереи">
+                        🖼 Галерея
+                        <input type="file" id="whPhotoGalleryInput" accept="image/*" class="hidden">
+                      </label>
+                      <button type="button" id="whPhotoIdentifyBtn" class="btn btn-compact wh-photo-ai-btn hidden" title="Определить название товара по фото через Gemini">✨ Определить название по фото</button>
+                      <button type="button" id="whPhotoRemoveBtn" class="btn btn-secondary btn-compact wh-photo-del-btn hidden" title="Удалить фото товара">✕ Удалить</button>
+                    </div>
+                    <div id="whPhotoStatusText" class="wh-photo-status">Фото товара необязательно (сжимается автоматически до ~800px)</div>
                   </div>
                 </div>
               </div>
@@ -1316,6 +1339,15 @@
         </label>
         <button type="button" id="whScannerCancelBtn" class="btn btn-secondary btn-compact">Закрыть</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ПРОСМОТР ФОТО ТОВАРА (ЛАЙТБОКС) -->
+  <div id="whPhotoLightbox" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="wh-lightbox-dialog">
+      <button type="button" id="whPhotoLightboxClose" class="modal-close wh-lightbox-close">✕</button>
+      <img id="whPhotoLightboxImg" src="" alt="Фото товара">
+      <div id="whPhotoLightboxCaption" class="wh-lightbox-caption"></div>
     </div>
   </div>
 

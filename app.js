@@ -2233,6 +2233,55 @@
     updateLiveCalculation();
   });
 
+  // Переключатель режима отображения экрана (Авто / Телефон / Планшет Fold / iPad и ПК)
+  (function initViewModeController() {
+    var VIEW_MODE_KEY = "ipad_kassa_view_mode_v1";
+    var sel = document.getElementById("viewModeSelect");
+
+    function loadViewMode() {
+      try {
+        var v = localStorage.getItem(VIEW_MODE_KEY);
+        if (v === "mobile" || v === "tablet" || v === "desktop" || v === "auto") return v;
+      } catch (e) {}
+      return "auto";
+    }
+
+    function applyViewMode(mode) {
+      var resolved = mode;
+      if (resolved === "auto") {
+        var w = window.innerWidth || document.documentElement.clientWidth || 1024;
+        if (w <= 640) resolved = "mobile";
+        else if (w <= 960) resolved = "tablet";
+        else resolved = "desktop";
+      }
+      document.body.classList.remove("view-mobile", "view-tablet", "view-desktop");
+      document.body.classList.add("view-" + resolved);
+    }
+
+    var currentMode = loadViewMode();
+    if (sel) {
+      sel.value = currentMode;
+      sel.addEventListener("change", function () {
+        currentMode = sel.value || "auto";
+        try { localStorage.setItem(VIEW_MODE_KEY, currentMode); } catch (e) {}
+        applyViewMode(currentMode);
+      });
+    }
+
+    var resizeTimer = null;
+    function onViewportChange() {
+      if (currentMode !== "auto") return;
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(function () {
+        applyViewMode("auto");
+      }, 60);
+    }
+
+    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("orientationchange", onViewportChange);
+    applyViewMode(currentMode);
+  })();
+
   // Инициализация
   initDatePicker();
   populateCashierSelects();

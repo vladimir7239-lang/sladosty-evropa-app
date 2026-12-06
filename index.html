@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261206_d2">
+  <link rel="stylesheet" href="styles.css?v=20261206_r2">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -86,6 +86,12 @@
       </nav>
 
       <div class="topbar-right">
+        <select id="viewModeSelect" class="view-mode-select" title="Режим отображения экрана (Авто / Телефон / Планшет Fold / iPad и ПК)" aria-label="Режим отображения">
+          <option value="auto">Авто</option>
+          <option value="mobile">Телефон</option>
+          <option value="tablet">Планшет (Fold)</option>
+          <option value="desktop">iPad / ПК</option>
+        </select>
         <button type="button" class="btn-refresh" id="refreshPageBtn" title="Обновить страницу и данные">↻ Обновить</button>
         <span class="sync-pill" id="syncStatusBadge" title="Статус синхронизации">Локально</span>
         <div class="topbar-balance">
@@ -1639,7 +1645,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="auth.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=20261206_r1"></script>
   <script src="orders.js"></script>
   <script src="warehouse.js?v=20261206_p10"></script>
   <script src="documents.js?v=20261206_d2"></script>

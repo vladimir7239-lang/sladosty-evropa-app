@@ -132,6 +132,7 @@ html, body {
   padding: 7px 14px;
   min-height: 56px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -1618,14 +1619,14 @@ html, body {
 /* ==================== ЗАКАЗЫ И КАЛЕНДАРЬ ПОДАРКОВ ==================== */
 .orders-layout {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
 
 .gifts-layout {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
@@ -1672,7 +1673,7 @@ html, body {
 
 .gifts-cal-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -1706,6 +1707,8 @@ html, body {
 
 .gifts-cal-day {
   min-height: 76px;
+  min-width: 0;
+  overflow: hidden;
   padding: 7px 7px;
   border-radius: 11px;
   border: 1px solid #ece6dd;
@@ -3704,6 +3707,426 @@ html, body {
   .kpi-strip {
     grid-template-columns: repeat(2, 1fr);
   }
+}
+
+/* ==================== ПЕРЕКЛЮЧАТЕЛЬ РЕЖИМА ОТОБРАЖЕНИЯ ==================== */
+.view-mode-select {
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  outline: none;
+  max-width: 122px;
+}
+
+.view-mode-select:focus {
+  border-color: var(--brand-green);
+}
+
+/* ==================== РЕЖИМ ПЛАНШЕТА / РАЗВЁРНУТЫЙ Z FOLD 7 (body.view-tablet) ==================== */
+body.view-tablet {
+  overflow-x: clip;
+}
+
+body.view-tablet .app-shell,
+body.view-tablet .main-content,
+body.view-tablet .tab-panel,
+body.view-tablet .sheet,
+body.view-tablet .entry-layout > *,
+body.view-tablet .orders-layout > *,
+body.view-tablet .gifts-layout > *,
+body.view-tablet .settings-grid > *,
+body.view-tablet .wh-step-card,
+body.view-tablet .field-group,
+body.view-tablet .mini-summary-card {
+  min-width: 0;
+  max-width: 100%;
+}
+
+body.view-tablet .main-content {
+  padding: 12px;
+}
+
+body.view-tablet .sheet {
+  padding: 14px;
+}
+
+body.view-tablet .topbar {
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  gap: 8px;
+}
+
+body.view-tablet .tab-nav {
+  order: 3;
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  justify-content: flex-start;
+}
+
+body.view-tablet .tab-nav::-webkit-scrollbar {
+  display: none;
+}
+
+body.view-tablet .tab-btn {
+  flex: 1 0 auto;
+  text-align: center;
+}
+
+body.view-tablet .entry-layout,
+body.view-tablet .orders-layout,
+body.view-tablet .gifts-layout,
+body.view-tablet .settings-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+body.view-tablet .summary-panel {
+  position: static;
+}
+
+body.view-tablet .kpi-strip {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+body.view-tablet .wh-kpi-strip {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+body.view-tablet .gifts-kpi-strip {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+body.view-tablet .order-item-row {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+body.view-tablet .wh-qty-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+body.view-tablet .wh-barcodes-grid,
+body.view-tablet .wh-out-grid,
+body.view-tablet .doc-buyer-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+body.view-tablet .doc-item-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+body.view-tablet .journal-toolbar {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+body.view-tablet .journal-filters {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+body.view-tablet .table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ==================== РЕЖИМ СМАРТФОНА / СЛОЖЕННЫЙ FOLD (body.view-mobile) ==================== */
+body.view-mobile {
+  overflow-x: clip;
+}
+
+body.view-mobile .app-shell,
+body.view-mobile .main-content,
+body.view-mobile .tab-panel,
+body.view-mobile .sheet,
+body.view-mobile .entry-layout > *,
+body.view-mobile .orders-layout > *,
+body.view-mobile .gifts-layout > *,
+body.view-mobile .settings-grid > *,
+body.view-mobile .wh-step-card,
+body.view-mobile .field-group,
+body.view-mobile .mini-summary-card,
+body.view-mobile .wh-product-main-row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+body.view-mobile .main-content {
+  padding: 8px;
+}
+
+body.view-mobile .sheet {
+  padding: 12px 10px;
+  border-radius: 14px;
+}
+
+body.view-mobile .topbar {
+  position: static;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  gap: 6px;
+}
+
+body.view-mobile .topbar-brand {
+  gap: 7px;
+}
+
+body.view-mobile .brand-logo {
+  width: 34px;
+  height: 34px;
+}
+
+body.view-mobile .brand-title {
+  font-size: 14.5px;
+}
+
+body.view-mobile .brand-subtitle {
+  font-size: 11px;
+}
+
+body.view-mobile .topbar-right {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+body.view-mobile .view-mode-select,
+body.view-mobile .btn-refresh,
+body.view-mobile .sync-pill,
+body.view-mobile .topbar-balance {
+  font-size: 11.5px;
+  padding: 4px 7px;
+  min-height: 30px;
+  height: auto;
+}
+
+body.view-mobile .topbar-balance .balance-label {
+  display: none;
+}
+
+body.view-mobile .tab-nav {
+  order: 3;
+  width: 100%;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 3px;
+  gap: 3px;
+}
+
+body.view-mobile .tab-nav::-webkit-scrollbar {
+  display: none;
+}
+
+body.view-mobile .tab-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 7px 11px;
+  font-size: 13px;
+  min-height: 34px;
+}
+
+/* Все раскладки в 1 колонку */
+body.view-mobile .entry-layout,
+body.view-mobile .orders-layout,
+body.view-mobile .gifts-layout,
+body.view-mobile .settings-grid,
+body.view-mobile .meta-bar,
+body.view-mobile .expense-comment-grid,
+body.view-mobile .transfer-grid,
+body.view-mobile .two-col-tight,
+body.view-mobile .breakdowns-grid,
+body.view-mobile .order-top-grid,
+body.view-mobile .order-item-row,
+body.view-mobile .wh-in-grid,
+body.view-mobile .wh-out-grid,
+body.view-mobile .wh-qty-grid,
+body.view-mobile .wh-barcodes-grid,
+body.view-mobile .doc-buyer-grid,
+body.view-mobile .doc-item-row,
+body.view-mobile .doc-seller-3col,
+body.view-mobile .terminal-grid,
+body.view-mobile .salary-row {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+body.view-mobile .summary-panel {
+  position: static;
+}
+
+/* KPI в 2 колонки */
+body.view-mobile .kpi-strip,
+body.view-mobile .wh-kpi-strip,
+body.view-mobile .gifts-kpi-strip {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 8px;
+}
+
+body.view-mobile .kpi-pill {
+  padding: 9px 10px;
+}
+
+body.view-mobile .kpi-pill strong {
+  font-size: 15px;
+}
+
+/* Сброс фиксированных инлайновых ширин на мобилке */
+body.view-mobile .journal-toolbar,
+body.view-mobile .journal-filters,
+body.view-mobile .journal-actions,
+body.view-mobile .wh-form-top,
+body.view-mobile .wh-meta-inline,
+body.view-mobile .doc-meta-inline,
+body.view-mobile .wh-bottom-row,
+body.view-mobile .wh-product-main-row,
+body.view-mobile .doc-buyer-addr-row,
+body.view-mobile .wh-photo-strip,
+body.view-mobile .form-actions {
+  flex-direction: column;
+  align-items: stretch !important;
+  width: 100%;
+  gap: 8px;
+}
+
+body.view-mobile .wh-inline-field {
+  width: 100%;
+  justify-content: space-between;
+}
+
+body.view-mobile .wh-inline-field > input,
+body.view-mobile .wh-inline-field > select,
+body.view-mobile .wh-inline-field > .input-icon-wrap,
+body.view-mobile .journal-filters > input,
+body.view-mobile .journal-filters > select,
+body.view-mobile .journal-filters > button,
+body.view-mobile .journal-filters > .date-filter-wrap,
+body.view-mobile .journal-filters > .wh-date-range-group,
+body.view-mobile .wh-autocomplete-wrap,
+body.view-mobile .doc-buyer-addr-row > .field-group,
+body.view-mobile .wh-bottom-row > .field-group {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+
+body.view-mobile .wh-date-range-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 5px;
+  align-items: center;
+}
+
+body.view-mobile .wh-date-range-btn {
+  width: 100%;
+  min-width: 0 !important;
+  font-size: 12.5px;
+}
+
+body.view-mobile .journal-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+body.view-mobile .journal-actions > button,
+body.view-mobile .journal-actions > label {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+body.view-mobile .wh-scan-trigger-btn,
+body.view-mobile .wh-submit-btns,
+body.view-mobile .wh-submit-btns > button {
+  width: 100%;
+  justify-content: center;
+}
+
+body.view-mobile .wh-live-sum-box {
+  justify-content: space-between;
+  width: 100%;
+}
+
+body.view-mobile .wh-photo-strip {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center !important;
+}
+
+body.view-mobile .mini-summary-row {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+body.view-mobile .mini-summary-val {
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.35;
+}
+
+/* Таблицы и календарь — строго внутри скролл-обёртки */
+body.view-mobile .table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+body.view-mobile .gifts-cal-grid,
+body.view-mobile .calendar-weekdays {
+  gap: 3px;
+}
+
+body.view-mobile .gifts-cal-day {
+  min-height: 52px;
+  padding: 3px 2px;
+  font-size: 11px;
+}
+
+body.view-mobile .cal-gift-pill {
+  font-size: 9.5px;
+  padding: 1px 3px;
+}
+
+/* Модалки и сканер под палец на 95–100% ширины */
+body.view-mobile .modal-backdrop {
+  padding: 8px;
+}
+
+body.view-mobile .list-dialog,
+body.view-mobile .calendar-dialog,
+body.view-mobile .wh-scanner-dialog,
+body.view-mobile .numpad-dialog {
+  width: 96vw !important;
+  max-width: 96vw !important;
+  max-height: 92vh;
+  overflow-y: auto;
+  padding: 14px 12px;
+}
+
+body.view-mobile .list-add-row,
+body.view-mobile .crud-item,
+body.view-mobile .crud-edit-fields {
+  flex-wrap: wrap;
+}
+
+body.view-mobile .list-add-row > input,
+body.view-mobile .list-add-row > button {
+  width: 100% !important;
+  min-width: 0 !important;
 }
 
 /* ==================== ПЕЧАТЬ ==================== */

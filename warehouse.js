@@ -3667,8 +3667,8 @@
 
     var root = document.createElement("div");
     root.style.cssText =
-      "width:1020px;box-sizing:border-box;padding:18px 20px;background:#ffffff;color:#2d1e17;" +
-      "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:12px;line-height:1.35;";
+      "width:100%;box-sizing:border-box;padding:12px 14px;background:#ffffff;color:#2d1e17;" +
+      "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:11.5px;line-height:1.35;";
 
     root.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #1b5e20;padding-bottom:8px;margin-bottom:10px;">' +
@@ -3745,12 +3745,7 @@
       whShareWhatsappPdfBtn.textContent = "Готовлю PDF...";
     }
 
-    var hostWrap = document.createElement("div");
-    hostWrap.style.cssText =
-      "position:fixed;left:0;top:0;width:1020px;background:#ffffff;z-index:99990;pointer-events:none;";
     var reportEl = buildWhatsappPdfNode(list, period);
-    hostWrap.appendChild(reportEl);
-    document.body.appendChild(hostWrap);
 
     var maskEl = document.createElement("div");
     maskEl.style.cssText =
@@ -3769,8 +3764,7 @@
         backgroundColor: "#ffffff",
         logging: false,
         scrollX: 0,
-        scrollY: 0,
-        windowWidth: 1020
+        scrollY: 0
       },
       jsPDF: { unit: "mm", format: "a4", orientation: "landscape" },
       pagebreak: { mode: ["avoid-all", "css", "legacy"] }
@@ -3779,9 +3773,6 @@
     function restoreBtn() {
       if (maskEl && maskEl.parentNode) {
         maskEl.parentNode.removeChild(maskEl);
-      }
-      if (hostWrap && hostWrap.parentNode) {
-        hostWrap.parentNode.removeChild(hostWrap);
       }
       if (whShareWhatsappPdfBtn) {
         whShareWhatsappPdfBtn.disabled = false;

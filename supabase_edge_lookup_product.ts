@@ -65,7 +65,7 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  let body: { barcode?: string; query?: string; imageBase64?: string; imageMime?: string } = {};
+  let body: { mode?: string; barcode?: string; query?: string; imageBase64?: string; imageMime?: string } = {};
   try {
     body = await req.json();
   } catch {
@@ -75,10 +75,88 @@ Deno.serve(async (req: Request) => {
     });
   }
 
+  const reqMode = String(body.mode || "").trim().toLowerCase();
   const barcode = String(body.barcode || "").replace(/\s+/g, "").trim();
   const query = String(body.query || "").trim();
   const imageBase64 = String(body.imageBase64 || "").replace(/^data:[^;]+;base64,/, "").trim();
   const imageMime = String(body.imageMime || "image/jpeg").trim() || "image/jpeg";
+
+  // Режим распознавания реквизитов компании со скриншота (вкладка «Документы»)
+  if (reqMode === "requisites") {
+    if (!imageBase64) {
+      return new Response(JSON.stringify({ error: "No image provided", requisites: null }), {
+        status: 400,
+        headers: corsHeaders,
+      });
+    }
+    const reqSys =
+      "Ты бухгалтер-помощник в Казахстане. Извлеки реквизиты компании-покупателя с изображения/скриншота и верни ТОЛЬКО чистый JSON без markdown и пояснений:\n" +
+      '{"buyerName":"","buyerBin":"","buyerAddress":"","buyerPhone":""}\n' +
+      "ПРАВИЛА:\n" +
+      "1. buyerName — полное краткое название организации (например: ТОО «Юнифарм Казахстан» или ИП Иванов И.И.).\n" +
+      "2. buyerBin — строго 12 цифр БИН или ИИН (только цифры, без пробелов). Если на скрине нет БИН/ИИН — пустая строка.\n" +
+      "3. buyerAddress — юридический адрес одной аккуратной строкой (если есть).\n" +
+      "4. buyerPhone — контактный телефон (если указан на скрине).\n" +
+      "5. Ничего не выдумывай — если какого-то поля нет на скриншоте, верни пустую строку.";
+
+    try {
+      const geminiUrl =
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" +
+        encodeURIComponent(geminiKey);
+      const resp = await fetch(geminiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: reqSys }] },
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { text: "Распознай реквизиты компании (название, БИН/ИИН, адрес, телефон) с этого скриншота и верни JSON." },
+                { inline_data: { mime_type: imageMime, data: imageBase64 } },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.1, maxOutputTokens: 400 },
+        }),
+      });
+
+      if (!resp.ok) {
+        const errT = await resp.text();
+        return new Response(
+          JSON.stringify({ error: "Gemini API error: " + resp.status, detail: errT.slice(0, 300), requisites: null }),
+          { status: 502, headers: corsHeaders }
+        );
+      }
+
+      const gData = await resp.json();
+      const gParts = gData?.candidates?.[0]?.content?.parts || [];
+      const gText = gParts.map((p: { text?: string }) => p.text || "").join("\n").trim();
+      let parsed: Record<string, string> = {};
+      const jm = gText.match(/\{[\s\S]*\}/);
+      if (jm) {
+        try { parsed = JSON.parse(jm[0]); } catch { parsed = {}; }
+      }
+      const binDigits = String(parsed.buyerBin || "").replace(/\D+/g, "").slice(0, 12);
+      return new Response(
+        JSON.stringify({
+          requisites: {
+            buyerName: String(parsed.buyerName || "").trim(),
+            buyerBin: binDigits,
+            buyerAddress: String(parsed.buyerAddress || "").trim(),
+            buyerPhone: String(parsed.buyerPhone || "").trim(),
+          },
+          source: "gemini",
+        }),
+        { status: 200, headers: corsHeaders }
+      );
+    } catch (err) {
+      return new Response(JSON.stringify({ error: String(err), requisites: null }), {
+        status: 500,
+        headers: corsHeaders,
+      });
+    }
+  }
 
   if (!barcode && !query && !imageBase64) {
     return new Response(JSON.stringify({ suggestions: [], source: "gemini" }), {

@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261206_d1">
+  <link rel="stylesheet" href="styles.css?v=20261206_d2">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -1089,26 +1089,39 @@
                 </div>
                 <div class="wh-inline-field">
                   <label for="docWaybillDateInput">Накладная от:</label>
-                  <input type="date" id="docWaybillDateInput" class="ui-input" style="width: 145px; height: 36px; min-height: 36px; font-size: 13.5px;">
+                  <input type="date" id="docWaybillDateInput" class="ui-input" title="По умолчанию пустая — проставляется автоматически при нажатии «Накл. PDF»" style="width: 145px; height: 36px; min-height: 36px; font-size: 13.5px;">
                 </div>
                 <div class="wh-inline-field">
                   <label for="docStatusSelect">Статус:</label>
-                  <select id="docStatusSelect" class="ui-select" style="width: 160px; height: 36px; min-height: 36px; font-size: 13.5px;">
+                  <select id="docStatusSelect" class="ui-select" style="width: 155px; height: 36px; min-height: 36px; font-size: 13.5px;">
                     <option value="Счёт выставлен">Счёт выставлен</option>
                     <option value="Черновик">Черновик</option>
                     <option value="Оплачен">Оплачен</option>
                     <option value="Документы выданы">Документы выданы</option>
                   </select>
                 </div>
+                <div class="wh-inline-field">
+                  <label for="docEsfSelect">ЭСФ:</label>
+                  <select id="docEsfSelect" class="ui-select" style="width: 145px; height: 36px; min-height: 36px; font-size: 13.5px;">
+                    <option value="Не выставлена">Не выставлена</option>
+                    <option value="Выставлена">Выставлена</option>
+                  </select>
+                </div>
               </div>
             </div>
 
             <div class="wh-in-sections">
-              <!-- Блок 1: Покупатель (компания) -->
+              <!-- Блок 1: Покупатель (компания) + ИИ-распознавание со скриншота -->
               <div class="wh-step-card wh-step-product">
                 <div class="wh-step-head">
                   <span class="wh-step-title">1. Компания-покупатель</span>
-                  <span class="field-hint" style="margin: 0;">Ранее добавленные компании подсказываются автоматически</span>
+                  <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <label class="btn btn-compact wh-photo-ai-btn wh-photo-btn" title="Загрузите скриншот реквизитов (или нажмите Ctrl+V на ПК), чтобы ИИ сам заполнил поля">
+                      ✨ Распознать реквизиты со скрина
+                      <input type="file" id="docOcrFileInput" accept="image/*" class="wh-sr-file-input">
+                    </label>
+                    <span id="docOcrStatus" class="doc-ocr-status">Можно также вставить скрин через Ctrl+V</span>
+                  </div>
                 </div>
                 <div class="doc-buyer-grid">
                   <div class="field-group wh-autocomplete-wrap">
@@ -1166,12 +1179,17 @@
             <div class="journal-toolbar">
               <div class="journal-filters">
                 <input type="search" id="docSearchInput" class="ui-input compact-select" placeholder="Поиск компании, БИН, №..." style="width: 220px;">
-                <select id="docFilterStatusSelect" class="ui-select compact-select" style="width: 170px;">
+                <select id="docFilterStatusSelect" class="ui-select compact-select" style="width: 165px;">
                   <option value="ALL">Все статусы</option>
                   <option value="Черновик">Черновик</option>
                   <option value="Счёт выставлен">Счёт выставлен</option>
                   <option value="Оплачен">Оплачен</option>
                   <option value="Документы выданы">Документы выданы</option>
+                </select>
+                <select id="docFilterEsfSelect" class="ui-select compact-select" style="width: 170px;">
+                  <option value="ALL">ЭСФ: Все</option>
+                  <option value="Не выставлена">ЭСФ: Не выставлена</option>
+                  <option value="Выставлена">ЭСФ: Выставлена</option>
                 </select>
               </div>
               <div class="journal-actions">
@@ -1183,12 +1201,13 @@
               <table class="journal-table doc-table" id="docTable">
                 <thead>
                   <tr>
-                    <th style="width: 90px;">№ / Даты</th>
+                    <th style="width: 96px;">№ / Даты</th>
                     <th>Компания (Покупатель)</th>
                     <th>Позиции</th>
-                    <th class="num" style="width: 120px;">Сумма (₸)</th>
-                    <th style="width: 155px;">Статус</th>
-                    <th style="width: 245px; text-align: right;">Документы PDF / Действия</th>
+                    <th class="num" style="width: 112px;">Сумма (₸)</th>
+                    <th style="width: 145px;">Статус</th>
+                    <th style="width: 155px;">ЭСФ (15 дн.)</th>
+                    <th style="width: 235px; text-align: right;">Документы PDF / Действия</th>
                   </tr>
                 </thead>
                 <tbody id="docTableBody"></tbody>
@@ -1623,6 +1642,6 @@
   <script src="app.js"></script>
   <script src="orders.js"></script>
   <script src="warehouse.js?v=20261206_p10"></script>
-  <script src="documents.js?v=20261206_d1"></script>
+  <script src="documents.js?v=20261206_d2"></script>
 </body>
 </html>

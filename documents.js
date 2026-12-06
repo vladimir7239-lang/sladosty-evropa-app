@@ -44,6 +44,9 @@
   var docInvoiceDateInput = document.getElementById("docInvoiceDateInput");
   var docWaybillDateInput = document.getElementById("docWaybillDateInput");
   var docStatusSelect = document.getElementById("docStatusSelect");
+  var docEsfSelect = document.getElementById("docEsfSelect");
+  var docOcrFileInput = document.getElementById("docOcrFileInput");
+  var docOcrStatus = document.getElementById("docOcrStatus");
 
   var docBuyerNameInput = document.getElementById("docBuyerNameInput");
   var docBuyerSuggestList = document.getElementById("docBuyerSuggestList");
@@ -62,6 +65,7 @@
 
   var docSearchInput = document.getElementById("docSearchInput");
   var docFilterStatusSelect = document.getElementById("docFilterStatusSelect");
+  var docFilterEsfSelect = document.getElementById("docFilterEsfSelect");
   var docResetFiltersBtn = document.getElementById("docResetFiltersBtn");
   var docTableBody = document.getElementById("docTableBody");
   var docTableFoot = document.getElementById("docTableFoot");
@@ -503,13 +507,19 @@
     if (docFormHeading) docFormHeading.textContent = "Новый счёт / накладная для компании";
     if (docNumberInput) docNumberInput.value = String(getNextDocNumber());
     if (docInvoiceDateInput) docInvoiceDateInput.value = today;
-    if (docWaybillDateInput) docWaybillDateInput.value = today;
+    // Дата накладной по умолчанию пустая — проставляется автоматически при нажатии «Накл. PDF»
+    if (docWaybillDateInput) docWaybillDateInput.value = "";
     if (docStatusSelect) docStatusSelect.value = "Счёт выставлен";
+    if (docEsfSelect) docEsfSelect.value = "Не выставлена";
     if (docBuyerNameInput) docBuyerNameInput.value = "";
     if (docBuyerBinInput) docBuyerBinInput.value = "";
     if (docBuyerPhoneInput) docBuyerPhoneInput.value = "";
     if (docBuyerAddressInput) docBuyerAddressInput.value = "";
     if (docCommentInput) docCommentInput.value = "";
+    if (docOcrStatus) {
+      docOcrStatus.className = "doc-ocr-status";
+      docOcrStatus.textContent = "Можно также вставить скрин через Ctrl+V";
+    }
     if (docCancelEditBtn) docCancelEditBtn.classList.add("hidden");
     if (docSubmitBtn) docSubmitBtn.textContent = "+ Сохранить документ";
 
@@ -543,7 +553,7 @@
 
     var docNum = Math.max(1, parseInt(docNumberInput.value, 10) || getNextDocNumber());
     var invDate = docInvoiceDateInput.value || toIsoDate(new Date());
-    var wbDate = docWaybillDateInput.value || invDate;
+    var wbDate = docWaybillDateInput.value || "";
 
     var existing = null;
     if (editingDocId) {
@@ -558,6 +568,7 @@
       invoiceDate: invDate,
       waybillDate: wbDate,
       status: docStatusSelect.value || "Счёт выставлен",
+      esfStatus: docEsfSelect ? (docEsfSelect.value || "Не выставлена") : (existing ? (existing.esfStatus || "Не выставлена") : "Не выставлена"),
       buyerName: buyerName,
       buyerBin: String(docBuyerBinInput.value || "").replace(/\s+/g, "").trim(),
       buyerAddress: String(docBuyerAddressInput.value || "").trim(),
@@ -582,7 +593,43 @@
     renderDocsTable();
   });
 
-  // ==================== РЕЕСТР КОМПАНИЙ И ДОКУМЕНТОВ ====================
+  // ==================== РЕЕСТР КОМПАНИЙ, ЭСФ (15 ДНЕЙ) И ДОКУМЕНТОВ ====================
+  function renderEsfCountdownBadge(doc) {
+    var esfSt = doc.esfStatus || "Не выставлена";
+    if (esfSt === "Выставлена") {
+      return '<span class="doc-esf-badge is-done">✓ Выставлена</span>';
+    }
+    if (!doc.waybillDate) {
+      return '<span class="doc-esf-badge is-wait">Ждёт накладную</span>';
+    }
+    var p = String(doc.waybillDate).split("-");
+    if (p.length !== 3) {
+      return '<span class="doc-esf-badge is-wait">Ждёт накладную</span>';
+    }
+    var wbDt = new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+    var deadlineDt = new Date(wbDt.getTime() + 15 * 86400000);
+    var now = new Date();
+    var todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var daysLeft = Math.round((deadlineDt.getTime() - todayMid.getTime()) / 86400000);
+
+    var dd = String(deadlineDt.getDate());
+    var mm = String(deadlineDt.getMonth() + 1);
+    if (dd.length < 2) dd = "0" + dd;
+    if (mm.length < 2) mm = "0" + mm;
+    var shortDead = dd + "." + mm;
+
+    if (daysLeft < 0) {
+      return '<span class="doc-esf-badge is-danger">❗ Просрочено ' + Math.abs(daysLeft) + " дн.</span>";
+    }
+    if (daysLeft === 0) {
+      return '<span class="doc-esf-badge is-danger">🔥 Сегодня крайний день!</span>';
+    }
+    if (daysLeft <= 5) {
+      return '<span class="doc-esf-badge is-warn">⚠ Осталось ' + daysLeft + " дн. (до " + shortDead + ")</span>";
+    }
+    return '<span class="doc-esf-badge is-ok">Осталось ' + daysLeft + " дн. (до " + shortDead + ")</span>";
+  }
+
   function getStatusRowClass(st) {
     if (st === "Черновик") return "doc-row-draft";
     if (st === "Оплачен") return "doc-row-paid";
@@ -610,9 +657,12 @@
 
     var q = String(docSearchInput ? docSearchInput.value : "").trim().toLowerCase();
     var fSt = docFilterStatusSelect ? docFilterStatusSelect.value : "ALL";
+    var fEsf = docFilterEsfSelect ? docFilterEsfSelect.value : "ALL";
 
     var filtered = docs.filter(function (d) {
       if (fSt !== "ALL" && d.status !== fSt) return false;
+      var curEsf = d.esfStatus || "Не выставлена";
+      if (fEsf !== "ALL" && curEsf !== fEsf) return false;
       if (q) {
         var itemsStr = (d.items || []).map(function (x) { return x.name; }).join(" ");
         var hay = [d.docNumber, d.buyerName, d.buyerBin, d.buyerAddress, d.buyerPhone, d.comment, itemsStr].join(" ").toLowerCase();
@@ -627,7 +677,7 @@
 
     if (!filtered.length) {
       docTableBody.innerHTML =
-        '<tr><td colspan="6" class="empty-state">Реестр пока пуст. Заполните компанию и позиции выше, чтобы сформировать Счёт на оплату и Накладную З-2.</td></tr>';
+        '<tr><td colspan="7" class="empty-state">Реестр пока пуст. Заполните компанию и позиции выше, чтобы сформировать Счёт на оплату и Накладную З-2.</td></tr>';
       docTableFoot.innerHTML = "";
       return;
     }
@@ -646,13 +696,17 @@
       for (var si = 0; si < statuses.length; si++) {
         stOpts += '<option value="' + statuses[si] + '"' + (d.status === statuses[si] ? " selected" : "") + ">" + statuses[si] + "</option>";
       }
+      var curEsf = d.esfStatus || "Не выставлена";
+      var esfOpts =
+        '<option value="Не выставлена"' + (curEsf !== "Выставлена" ? " selected" : "") + ">Не выставлена</option>" +
+        '<option value="Выставлена"' + (curEsf === "Выставлена" ? " selected" : "") + ">Выставлена</option>";
 
       html +=
         '<tr class="' + getStatusRowClass(d.status) + '">' +
           '<td style="white-space:nowrap;">' +
             "<strong>№ " + escapeHtml(d.docNumber) + "</strong>" +
             '<span class="cell-sub">Сч: ' + escapeHtml(formatDisplayDate(d.invoiceDate)) + "</span>" +
-            '<span class="cell-sub">Накл: ' + escapeHtml(formatDisplayDate(d.waybillDate)) + "</span>" +
+            '<span class="cell-sub">Накл: ' + (d.waybillDate ? escapeHtml(formatDisplayDate(d.waybillDate)) : "—") + "</span>" +
           "</td>" +
           "<td>" +
             "<strong>" + escapeHtml(d.buyerName) + "</strong>" +
@@ -663,10 +717,14 @@
           "<td>" + itemsSummary + (d.comment ? '<span class="cell-sub">' + escapeHtml(d.comment) + "</span>" : "") + "</td>" +
           '<td class="num"><strong>' + formatMoney(d.totalSum) + "</strong></td>" +
           '<td><select class="ui-select doc-status-select" data-doc-status="' + escapeHtml(d.id) + '">' + stOpts + "</select></td>" +
+          "<td>" +
+            '<select class="ui-select doc-status-select" data-doc-esf="' + escapeHtml(d.id) + '">' + esfOpts + "</select>" +
+            "<div>" + renderEsfCountdownBadge(d) + "</div>" +
+          "</td>" +
           '<td style="text-align:right;white-space:nowrap;">' +
             '<div class="doc-pdf-btns">' +
               '<button type="button" class="doc-pdf-btn doc-pdf-btn-inv" data-doc-pdf-inv="' + escapeHtml(d.id) + '" title="Скачать / отправить Счёт на оплату (PDF с печатью и подписью)">Счёт PDF</button>' +
-              '<button type="button" class="doc-pdf-btn doc-pdf-btn-wb" data-doc-pdf-wb="' + escapeHtml(d.id) + '" title="Скачать / отправить Накладную Форма З-2 (PDF)">Накл. PDF</button>' +
+              '<button type="button" class="doc-pdf-btn doc-pdf-btn-wb" data-doc-pdf-wb="' + escapeHtml(d.id) + '" title="Скачать / отправить Накладную Форма З-2 (PDF, автоматически проставит дату накладной)">Накл. PDF</button>' +
               '<button type="button" class="row-edit-btn wh-icon-btn" data-doc-edit="' + escapeHtml(d.id) + '" title="Редактировать">✎</button>' +
               '<button type="button" class="row-delete-btn wh-icon-btn" data-doc-del="' + escapeHtml(d.id) + '" title="Удалить">✕</button>' +
             "</div>" +
@@ -679,29 +737,44 @@
       '<tr class="orders-tfoot-row">' +
         '<td colspan="3">ИТОГО (' + filtered.length + " док.)</td>" +
         '<td class="num">' + formatMoney(fSum) + "</td>" +
-        '<td colspan="2"></td>' +
+        '<td colspan="3"></td>' +
       "</tr>";
   }
 
   if (docSearchInput) docSearchInput.addEventListener("input", renderDocsTable);
   if (docFilterStatusSelect) docFilterStatusSelect.addEventListener("change", renderDocsTable);
+  if (docFilterEsfSelect) docFilterEsfSelect.addEventListener("change", renderDocsTable);
   if (docResetFiltersBtn) {
     docResetFiltersBtn.addEventListener("click", function () {
       if (docSearchInput) docSearchInput.value = "";
       if (docFilterStatusSelect) docFilterStatusSelect.value = "ALL";
+      if (docFilterEsfSelect) docFilterEsfSelect.value = "ALL";
       renderDocsTable();
     });
   }
 
   docTableBody.addEventListener("change", function (e) {
     var stId = e.target && e.target.getAttribute("data-doc-status");
-    if (!stId) return;
-    for (var i = 0; i < docs.length; i++) {
-      if (docs[i].id === stId) {
-        docs[i].status = e.target.value;
-        saveDocs();
-        renderDocsTable();
-        break;
+    if (stId) {
+      for (var i = 0; i < docs.length; i++) {
+        if (docs[i].id === stId) {
+          docs[i].status = e.target.value;
+          saveDocs();
+          renderDocsTable();
+          break;
+        }
+      }
+      return;
+    }
+    var esfId = e.target && e.target.getAttribute("data-doc-esf");
+    if (esfId) {
+      for (var j = 0; j < docs.length; j++) {
+        if (docs[j].id === esfId) {
+          docs[j].esfStatus = e.target.value;
+          saveDocs();
+          renderDocsTable();
+          break;
+        }
       }
     }
   });
@@ -739,8 +812,9 @@
       if (docFormHeading) docFormHeading.textContent = "Редактирование документа № " + dEd.docNumber;
       docNumberInput.value = String(dEd.docNumber || 1);
       docInvoiceDateInput.value = dEd.invoiceDate || toIsoDate(new Date());
-      docWaybillDateInput.value = dEd.waybillDate || dEd.invoiceDate || toIsoDate(new Date());
+      docWaybillDateInput.value = dEd.waybillDate || "";
       docStatusSelect.value = dEd.status || "Счёт выставлен";
+      if (docEsfSelect) docEsfSelect.value = dEd.esfStatus || "Не выставлена";
       docBuyerNameInput.value = dEd.buyerName || "";
       docBuyerBinInput.value = dEd.buyerBin || "";
       docBuyerPhoneInput.value = dEd.buyerPhone || "";
@@ -1241,6 +1315,13 @@
       alert("Модуль PDF ещё загружается. Повторите через пару секунд.");
       return;
     }
+    // Если дата накладной ещё не была проставлена — автоматически ставим сегодняшнюю дату в реестре и запускаем отсчёт 15 дней для ЭСФ
+    if (!doc.waybillDate) {
+      doc.waybillDate = toIsoDate(new Date());
+      saveDocs();
+      renderDocsTable();
+    }
+
     var origText = triggerBtn ? triggerBtn.textContent : "";
     if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "PDF..."; }
 
@@ -1268,6 +1349,154 @@
         alert("Не удалось сформировать Накладную PDF.");
       });
   }
+
+  // ==================== ИИ-РАСПОЗНАВАНИЕ РЕКВИЗИТОВ СО СКРИНШОТА (ФАЙЛ + CTRL+V) ====================
+  function setDocOcrStatus(kind, text) {
+    if (!docOcrStatus) return;
+    docOcrStatus.className = "doc-ocr-status" + (kind === "ok" ? " is-ok" : kind === "err" ? " is-err" : "");
+    docOcrStatus.textContent = text;
+  }
+
+  function compressScreenshotToBase64(file) {
+    return new Promise(function (resolve, reject) {
+      function draw(src, ow, oh) {
+        var limit = 1400;
+        var w = ow;
+        var h = oh;
+        if (w > limit || h > limit) {
+          if (w >= h) { h = Math.round((h * limit) / w); w = limit; }
+          else { w = Math.round((w * limit) / h); h = limit; }
+        }
+        var canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, w);
+        canvas.height = Math.max(1, h);
+        var ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+        var dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+        return dataUrl.split(",")[1] || "";
+      }
+
+      if (typeof window.createImageBitmap === "function") {
+        window.createImageBitmap(file)
+          .then(function (bmp) {
+            try {
+              var b64 = draw(bmp, bmp.width, bmp.height);
+              if (bmp.close) bmp.close();
+              resolve(b64);
+            } catch (err) {
+              if (bmp.close) bmp.close();
+              reject(err);
+            }
+          })
+          .catch(function () {
+            viaUrl();
+          });
+        return;
+      }
+      viaUrl();
+
+      function viaUrl() {
+        var URLApi = window.URL || window.webkitURL;
+        var objUrl = URLApi.createObjectURL(file);
+        var img = new Image();
+        img.onerror = function () {
+          try { URLApi.revokeObjectURL(objUrl); } catch (e) {}
+          reject(new Error("img-load-error"));
+        };
+        img.onload = function () {
+          try {
+            var b64 = draw(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
+            try { URLApi.revokeObjectURL(objUrl); } catch (e) {}
+            resolve(b64);
+          } catch (err) {
+            try { URLApi.revokeObjectURL(objUrl); } catch (e) {}
+            reject(err);
+          }
+        };
+        img.src = objUrl;
+      }
+    });
+  }
+
+  function recognizeRequisitesFromFile(file) {
+    if (!file) return;
+    setDocOcrStatus("", "✨ Распознаю реквизиты со скриншота...");
+
+    var cfg = loadCloudConfig();
+    var getToken =
+      window.KASSA_AUTH && window.KASSA_AUTH.ensureValidToken
+        ? window.KASSA_AUTH.ensureValidToken()
+        : Promise.resolve(cfg.key);
+
+    compressScreenshotToBase64(file)
+      .then(function (b64) {
+        return getToken.then(function (authToken) {
+          var fnUrl = cfg.url.replace(/\/+$/, "") + "/functions/v1/lookup-product";
+          return fetch(fnUrl, {
+            method: "POST",
+            headers: {
+              apikey: cfg.key,
+              Authorization: "Bearer " + authToken,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              mode: "requisites",
+              imageBase64: b64,
+              imageMime: "image/jpeg"
+            })
+          });
+        });
+      })
+      .then(function (res) {
+        if (!res || !res.ok) throw new Error("HTTP " + (res ? res.status : "err"));
+        return res.json();
+      })
+      .then(function (data) {
+        var req = data && data.requisites;
+        if (!req || (!req.buyerName && !req.buyerBin && !req.buyerAddress && !req.buyerPhone)) {
+          setDocOcrStatus("err", "Не удалось найти реквизиты на скриншоте — попробуйте более чёткий скрин.");
+          return;
+        }
+        if (req.buyerName && docBuyerNameInput) docBuyerNameInput.value = req.buyerName;
+        if (req.buyerBin && docBuyerBinInput) docBuyerBinInput.value = req.buyerBin;
+        if (req.buyerAddress && docBuyerAddressInput) docBuyerAddressInput.value = req.buyerAddress;
+        if (req.buyerPhone && docBuyerPhoneInput) docBuyerPhoneInput.value = req.buyerPhone;
+        setDocOcrStatus("ok", "✓ Реквизиты распознаны — проверьте БИН и адрес");
+      })
+      .catch(function (err) {
+        setDocOcrStatus("err", "Ошибка распознавания (" + (err && err.message ? err.message : "сеть") + ")");
+      });
+  }
+
+  if (docOcrFileInput) {
+    docOcrFileInput.addEventListener("click", function () {
+      docOcrFileInput.value = "";
+    });
+    docOcrFileInput.addEventListener("change", function () {
+      var f = docOcrFileInput.files && docOcrFileInput.files[0];
+      if (f) recognizeRequisitesFromFile(f);
+    });
+  }
+
+  // Поддержка быстрой вставки скриншота реквизитов через Ctrl+V на вкладке «Документы»
+  document.addEventListener("paste", function (e) {
+    var docTab = document.getElementById("tab-documents");
+    if (!docTab || !docTab.classList.contains("active")) return;
+    var items = e.clipboardData && e.clipboardData.items ? e.clipboardData.items : null;
+    if (!items) return;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].type && items[i].type.indexOf("image/") === 0) {
+        var blob = items[i].getAsFile();
+        if (blob) {
+          e.preventDefault();
+          recognizeRequisitesFromFile(blob);
+          break;
+        }
+      }
+    }
+  });
 
   if (refreshPageBtn) {
     refreshPageBtn.addEventListener("click", function () {

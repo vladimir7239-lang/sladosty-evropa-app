@@ -3268,6 +3268,133 @@ html, body {
   color: var(--brand-green-dark);
 }
 
+/* ==================== ВКЛАДКА ДОКУМЕНТЫ ==================== */
+.doc-meta-inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.doc-buyer-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.8fr) minmax(160px, 0.9fr) minmax(160px, 0.9fr);
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.doc-buyer-addr-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.doc-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.doc-item-row {
+  display: grid;
+  grid-template-columns: minmax(190px, 2.2fr) minmax(85px, 0.7fr) 72px 84px 112px 104px 34px;
+  gap: 8px;
+  align-items: center;
+}
+
+.doc-item-sum {
+  font-weight: 800;
+  font-size: 13.5px;
+  color: var(--brand-green-dark);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.doc-words-preview {
+  flex: 1;
+  min-width: 220px;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  line-height: 1.35;
+}
+
+.doc-table td {
+  vertical-align: middle;
+}
+
+.doc-status-select {
+  height: 32px !important;
+  min-height: 32px !important;
+  font-size: 12.5px !important;
+  font-weight: 700;
+  padding: 0 24px 0 8px !important;
+}
+
+.doc-row-draft { background: #f8fafc; }
+.doc-row-sent { background: #eef8ff; }
+.doc-row-paid { background: #f0faf2; }
+.doc-row-done { background: #ecfdf5; }
+
+.doc-pdf-btns {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  flex-wrap: nowrap;
+}
+
+.doc-pdf-btn {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 9px !important;
+  font-size: 12px !important;
+  font-weight: 700;
+  border-radius: 7px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.doc-pdf-btn-inv {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #bae6fd;
+}
+
+.doc-pdf-btn-inv:hover {
+  background: #bae6fd;
+}
+
+.doc-pdf-btn-wb {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
+}
+
+.doc-pdf-btn-wb:hover {
+  background: #bbf7d0;
+}
+
+.doc-seller-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.doc-seller-3col {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+@media (max-width: 860px) {
+  .doc-buyer-grid {
+    grid-template-columns: 1fr;
+  }
+  .doc-item-row {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 .wh-table tbody tr.wh-row-in {
   background: #f0faf2;
 }

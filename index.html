@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261206_p9">
+  <link rel="stylesheet" href="styles.css?v=20261206_d1">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -81,6 +81,7 @@
         <button type="button" class="tab-btn" data-tab="orders" role="tab" aria-selected="false">Заказы</button>
         <button type="button" class="tab-btn" data-tab="gifts" role="tab" aria-selected="false">Подарки</button>
         <button type="button" class="tab-btn" data-tab="warehouse" role="tab" aria-selected="false">Склад</button>
+        <button type="button" class="tab-btn" data-tab="documents" role="tab" aria-selected="false">Документы</button>
         <button type="button" class="tab-btn" data-tab="settings" role="tab" aria-selected="false">Настройки</button>
       </nav>
 
@@ -1041,7 +1042,164 @@
         </div>
       </section>
 
-      <!-- ВКЛАДКА 6: НАСТРОЙКИ -->
+      <!-- ВКЛАДКА 6: ДОКУМЕНТЫ (РЕЕСТР КОМПАНИЙ, СЧЁТ НА ОПЛАТУ И НАКЛАДНАЯ З-2) -->
+      <section id="tab-documents" class="tab-panel">
+        <div class="orders-layout">
+          <!-- Верхняя сводка реестра -->
+          <div class="sheet" style="padding: 16px 18px;">
+            <div class="section-head" style="margin-bottom: 12px;">
+              <span class="section-title">Документы — реестр компаний, счета на оплату и накладные (Форма З-2)</span>
+              <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                <button type="button" id="openDocSellerBtn" class="btn-chip" title="Редактировать реквизиты ИП (Бенефициар, БИН, ИИК, Банк, адрес)">Реквизиты ИП</button>
+              </div>
+            </div>
+
+            <div class="kpi-strip wh-kpi-strip">
+              <div class="kpi-pill">
+                <span>Всего документов</span>
+                <strong id="docKpiTotalCount">0</strong>
+              </div>
+              <div class="kpi-pill kpi-pill-warn">
+                <span>Ожидает оплаты</span>
+                <strong id="docKpiPendingSum">0 ₸</strong>
+              </div>
+              <div class="kpi-pill kpi-pill-green">
+                <span>Оплачено / Выдано</span>
+                <strong id="docKpiPaidSum">0 ₸</strong>
+              </div>
+              <div class="kpi-pill kpi-pill-primary">
+                <span>Общая сумма реестра</span>
+                <strong id="docKpiAllSum">0 ₸</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- Форма добавления / редактирования счёта и накладной -->
+          <form id="docForm" class="sheet" autocomplete="off">
+            <div class="section-head" style="margin-bottom: 12px;">
+              <span class="section-title" id="docFormHeading">Новый счёт / накладная для компании</span>
+              <div class="doc-meta-inline">
+                <div class="wh-inline-field">
+                  <label for="docNumberInput">№:</label>
+                  <input type="number" id="docNumberInput" class="ui-input" min="1" step="1" style="width: 78px; height: 36px; min-height: 36px; text-align: center; font-weight: 700;">
+                </div>
+                <div class="wh-inline-field">
+                  <label for="docInvoiceDateInput">Счёт от:</label>
+                  <input type="date" id="docInvoiceDateInput" class="ui-input" style="width: 145px; height: 36px; min-height: 36px; font-size: 13.5px;">
+                </div>
+                <div class="wh-inline-field">
+                  <label for="docWaybillDateInput">Накладная от:</label>
+                  <input type="date" id="docWaybillDateInput" class="ui-input" style="width: 145px; height: 36px; min-height: 36px; font-size: 13.5px;">
+                </div>
+                <div class="wh-inline-field">
+                  <label for="docStatusSelect">Статус:</label>
+                  <select id="docStatusSelect" class="ui-select" style="width: 160px; height: 36px; min-height: 36px; font-size: 13.5px;">
+                    <option value="Счёт выставлен">Счёт выставлен</option>
+                    <option value="Черновик">Черновик</option>
+                    <option value="Оплачен">Оплачен</option>
+                    <option value="Документы выданы">Документы выданы</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="wh-in-sections">
+              <!-- Блок 1: Покупатель (компания) -->
+              <div class="wh-step-card wh-step-product">
+                <div class="wh-step-head">
+                  <span class="wh-step-title">1. Компания-покупатель</span>
+                  <span class="field-hint" style="margin: 0;">Ранее добавленные компании подсказываются автоматически</span>
+                </div>
+                <div class="doc-buyer-grid">
+                  <div class="field-group wh-autocomplete-wrap">
+                    <label for="docBuyerNameInput">Наименование компании (ТОО / ИП)</label>
+                    <input type="text" id="docBuyerNameInput" class="ui-input" placeholder="Напр. ТОО «Юнифарм Казахстан»" autocomplete="off" required>
+                    <div id="docBuyerSuggestList" class="wh-suggest-list hidden"></div>
+                  </div>
+                  <div class="field-group">
+                    <label for="docBuyerBinInput">БИН / ИИН</label>
+                    <input type="text" id="docBuyerBinInput" class="ui-input" inputmode="numeric" maxlength="12" placeholder="12 цифр (напр. 220740043300)" autocomplete="off">
+                  </div>
+                  <div class="field-group">
+                    <label for="docBuyerPhoneInput">Контакт / Телефон</label>
+                    <input type="text" id="docBuyerPhoneInput" class="ui-input" placeholder="+7 (___) ___-__-__" autocomplete="off">
+                  </div>
+                </div>
+                <div class="doc-buyer-addr-row">
+                  <div class="field-group" style="flex: 2; min-width: 260px;">
+                    <label for="docBuyerAddressInput">Юридический адрес покупателя</label>
+                    <input type="text" id="docBuyerAddressInput" class="ui-input" placeholder="Республика Казахстан, город Алматы, ул. ..." autocomplete="off">
+                  </div>
+                  <div class="field-group" style="flex: 1; min-width: 180px;">
+                    <label for="docCommentInput">Примечание (внутреннее)</label>
+                    <input type="text" id="docCommentInput" class="ui-input" placeholder="Срок, доставка, контактное лицо..." autocomplete="off">
+                  </div>
+                </div>
+              </div>
+
+              <!-- Блок 2: Позиции счёта и накладной -->
+              <div class="wh-step-card wh-step-qty">
+                <div class="wh-step-head">
+                  <span class="wh-step-title">2. Позиции (товары / услуги)</span>
+                  <button type="button" id="docAddItemBtn" class="btn-link" style="font-weight: 700;">+ Добавить позицию</button>
+                </div>
+                <div id="docItemsContainer" class="doc-items-list"></div>
+              </div>
+
+              <!-- Итоговая строка -->
+              <div class="wh-bottom-row">
+                <div class="doc-words-preview" id="docWordsPreview">Всего наименований: 0 · 0 ₸</div>
+                <div class="wh-live-sum-box">
+                  <span id="docLiveQtyText" class="muted-text">0 шт.</span>
+                  <strong id="docLiveSumText" class="wh-live-sum-val">0 ₸</strong>
+                </div>
+                <div class="wh-submit-btns">
+                  <button type="button" id="docCancelEditBtn" class="btn btn-secondary hidden" style="height: 42px;">Отмена</button>
+                  <button type="submit" id="docSubmitBtn" class="btn btn-primary" style="height: 42px; padding: 0 20px;">+ Сохранить документ</button>
+                </div>
+              </div>
+            </div>
+          </form>
+
+          <!-- Реестр компаний и документов -->
+          <div class="sheet orders-list-sheet">
+            <div class="journal-toolbar">
+              <div class="journal-filters">
+                <input type="search" id="docSearchInput" class="ui-input compact-select" placeholder="Поиск компании, БИН, №..." style="width: 220px;">
+                <select id="docFilterStatusSelect" class="ui-select compact-select" style="width: 170px;">
+                  <option value="ALL">Все статусы</option>
+                  <option value="Черновик">Черновик</option>
+                  <option value="Счёт выставлен">Счёт выставлен</option>
+                  <option value="Оплачен">Оплачен</option>
+                  <option value="Документы выданы">Документы выданы</option>
+                </select>
+              </div>
+              <div class="journal-actions">
+                <button type="button" id="docResetFiltersBtn" class="btn btn-secondary btn-compact">Сбросить фильтры</button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="journal-table doc-table" id="docTable">
+                <thead>
+                  <tr>
+                    <th style="width: 90px;">№ / Даты</th>
+                    <th>Компания (Покупатель)</th>
+                    <th>Позиции</th>
+                    <th class="num" style="width: 120px;">Сумма (₸)</th>
+                    <th style="width: 155px;">Статус</th>
+                    <th style="width: 245px; text-align: right;">Документы PDF / Действия</th>
+                  </tr>
+                </thead>
+                <tbody id="docTableBody"></tbody>
+                <tfoot id="docTableFoot"></tfoot>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ВКЛАДКА 7: НАСТРОЙКИ -->
       <section id="tab-settings" class="tab-panel">
         <div class="settings-grid">
           <div class="sheet">
@@ -1390,6 +1548,74 @@
     </div>
   </div>
 
+  <!-- МОДАЛКА РЕКВИЗИТОВ ИП (ПОСТАВЩИКА) -->
+  <div id="docSellerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="list-dialog" style="max-width: 600px;">
+      <div class="modal-head">
+        <span class="modal-title">Реквизиты ИП (для Счёта и Накладной З-2)</span>
+        <button type="button" id="docSellerCloseBtn" class="modal-close">✕</button>
+      </div>
+      <div class="doc-seller-form">
+        <div class="two-col-tight">
+          <div class="field-group">
+            <label for="docSelShortName">Бенефициар (кратко, для Счёта)</label>
+            <input type="text" id="docSelShortName" class="ui-input">
+          </div>
+          <div class="field-group">
+            <label for="docSelBin">ИИН / БИН</label>
+            <input type="text" id="docSelBin" class="ui-input" inputmode="numeric">
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="docSelFullName">Полное наименование (для Накладной З-2)</label>
+          <input type="text" id="docSelFullName" class="ui-input">
+        </div>
+        <div class="field-group">
+          <label for="docSelAddress">Юридический адрес</label>
+          <input type="text" id="docSelAddress" class="ui-input">
+        </div>
+        <div class="two-col-tight">
+          <div class="field-group">
+            <label for="docSelIik">ИИК (счёт IBAN)</label>
+            <input type="text" id="docSelIik" class="ui-input">
+          </div>
+          <div class="field-group">
+            <label for="docSelBank">Банк бенефициара</label>
+            <input type="text" id="docSelBank" class="ui-input">
+          </div>
+        </div>
+        <div class="doc-seller-3col">
+          <div class="field-group">
+            <label for="docSelBik">БИК</label>
+            <input type="text" id="docSelBik" class="ui-input">
+          </div>
+          <div class="field-group">
+            <label for="docSelKbe">КБЕ</label>
+            <input type="text" id="docSelKbe" class="ui-input">
+          </div>
+          <div class="field-group">
+            <label for="docSelKnp">КНП</label>
+            <input type="text" id="docSelKnp" class="ui-input">
+          </div>
+        </div>
+        <div class="two-col-tight">
+          <div class="field-group">
+            <label for="docSelDirector">Руководитель / Исполнитель (Ф.И.О.)</label>
+            <input type="text" id="docSelDirector" class="ui-input">
+          </div>
+          <div class="field-group">
+            <label for="docSelAccountant">Главный бухгалтер</label>
+            <input type="text" id="docSelAccountant" class="ui-input">
+          </div>
+        </div>
+      </div>
+      <div class="form-actions" style="margin-top: 14px; justify-content: flex-end; gap: 8px;">
+        <button type="button" id="docSellerCancelBtn" class="btn btn-secondary">Отмена</button>
+        <button type="button" id="docSellerSaveBtn" class="btn btn-primary">Сохранить реквизиты</button>
+      </div>
+    </div>
+  </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
@@ -1397,5 +1623,6 @@
   <script src="app.js"></script>
   <script src="orders.js"></script>
   <script src="warehouse.js?v=20261206_p10"></script>
+  <script src="documents.js?v=20261206_d1"></script>
 </body>
 </html>

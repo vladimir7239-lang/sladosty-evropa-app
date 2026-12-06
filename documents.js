@@ -1,0 +1,1288 @@
+(function () {
+  "use strict";
+
+  var STORAGE_DOCS_KEY = "ipad_kassa_company_docs_v1";
+  var STORAGE_SELLER_KEY = "ipad_kassa_doc_seller_v1";
+  var STORAGE_CLOUD_KEY = "ipad_kassa_cloud_v1";
+
+  var DEFAULT_CLOUD = {
+    url: "https://gedsyywzqbfuhsppxwkt.supabase.co",
+    key: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdlZHN5eXd6cWJmdWhzcHB4d2t0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU1NDg3OTgsImV4cCI6MjExMTEyNDc5OH0.ormZpTy2xAJh6eXxRGIDTGGBEcx1dKiI5Q41Rn7ZLNA"
+  };
+
+  var DEFAULT_SELLER = {
+    shortName: "ИП Гишларкаева",
+    fullName: "Индивидуальный предприниматель ИП Гишларкаева",
+    bin: "940314400108",
+    address: "Республика Казахстан, г.Алматы, Бостандыкский район, ул. Розыбакиева 214",
+    iik: "KZ11722S000019418074",
+    bank: 'АО "KASPI BANK"',
+    bik: "CASPKZKA",
+    kbe: "19",
+    knp: "710",
+    director: "Гишларкаева М.Е.",
+    accountant: "Не предусмотрен"
+  };
+
+  var docForm = document.getElementById("docForm");
+  if (!docForm) return;
+
+  // DOM-элементы
+  var docKpiTotalCount = document.getElementById("docKpiTotalCount");
+  var docKpiPendingSum = document.getElementById("docKpiPendingSum");
+  var docKpiPaidSum = document.getElementById("docKpiPaidSum");
+  var docKpiAllSum = document.getElementById("docKpiAllSum");
+
+  var openDocSellerBtn = document.getElementById("openDocSellerBtn");
+  var docSellerModal = document.getElementById("docSellerModal");
+  var docSellerCloseBtn = document.getElementById("docSellerCloseBtn");
+  var docSellerCancelBtn = document.getElementById("docSellerCancelBtn");
+  var docSellerSaveBtn = document.getElementById("docSellerSaveBtn");
+
+  var docFormHeading = document.getElementById("docFormHeading");
+  var docNumberInput = document.getElementById("docNumberInput");
+  var docInvoiceDateInput = document.getElementById("docInvoiceDateInput");
+  var docWaybillDateInput = document.getElementById("docWaybillDateInput");
+  var docStatusSelect = document.getElementById("docStatusSelect");
+
+  var docBuyerNameInput = document.getElementById("docBuyerNameInput");
+  var docBuyerSuggestList = document.getElementById("docBuyerSuggestList");
+  var docBuyerBinInput = document.getElementById("docBuyerBinInput");
+  var docBuyerPhoneInput = document.getElementById("docBuyerPhoneInput");
+  var docBuyerAddressInput = document.getElementById("docBuyerAddressInput");
+  var docCommentInput = document.getElementById("docCommentInput");
+
+  var docAddItemBtn = document.getElementById("docAddItemBtn");
+  var docItemsContainer = document.getElementById("docItemsContainer");
+  var docWordsPreview = document.getElementById("docWordsPreview");
+  var docLiveQtyText = document.getElementById("docLiveQtyText");
+  var docLiveSumText = document.getElementById("docLiveSumText");
+  var docCancelEditBtn = document.getElementById("docCancelEditBtn");
+  var docSubmitBtn = document.getElementById("docSubmitBtn");
+
+  var docSearchInput = document.getElementById("docSearchInput");
+  var docFilterStatusSelect = document.getElementById("docFilterStatusSelect");
+  var docResetFiltersBtn = document.getElementById("docResetFiltersBtn");
+  var docTableBody = document.getElementById("docTableBody");
+  var docTableFoot = document.getElementById("docTableFoot");
+  var refreshPageBtn = document.getElementById("refreshPageBtn");
+
+  // Состояние
+  var seller = loadSeller();
+  var docs = loadDocs();
+  var editingDocId = null;
+  var cachedStampDataUrl = "";
+  var cachedSignDataUrl = "";
+
+  // ==================== УТИЛИТЫ ====================
+  function toIsoDate(d) {
+    var y = d.getFullYear();
+    var m = String(d.getMonth() + 1);
+    var day = String(d.getDate());
+    if (m.length < 2) m = "0" + m;
+    if (day.length < 2) day = "0" + day;
+    return y + "-" + m + "-" + day;
+  }
+
+  function formatDisplayDate(iso) {
+    if (!iso) return "";
+    var p = String(iso).split("-");
+    if (p.length !== 3) return iso;
+    return p[2] + "." + p[1] + "." + p[0];
+  }
+
+  function parseNum(val) {
+    var cleaned = String(val === undefined || val === null ? "" : val)
+      .replace(",", ".")
+      .replace(/[^\d.-]/g, "");
+    var n = parseFloat(cleaned);
+    return isNaN(n) ? 0 : n;
+  }
+
+  function formatPlain(num) {
+    var n = Math.round(Number(num) || 0);
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  }
+
+  function formatMoney(num) {
+    return formatPlain(num) + " ₸";
+  }
+
+  function format1cDec(num, decimals) {
+    var n = Number(num) || 0;
+    var fixed = n.toFixed(decimals || 2);
+    var parts = fixed.split(".");
+    var intPart = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+    return intPart + "," + parts[1];
+  }
+
+  function padDocNumber(num, width) {
+    var s = String(Math.max(1, parseInt(num, 10) || 1));
+    while (s.length < (width || 11)) s = "0" + s;
+    return s;
+  }
+
+  function escapeHtml(str) {
+    return String(str === undefined || str === null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  // ==================== ЧИСЛО И СУММА ПРОПИСЬЮ НА РУССКОМ (ES5) ====================
+  function morphRu(n, f1, f2, f5) {
+    var n100 = Math.abs(n) % 100;
+    var n10 = n100 % 10;
+    if (n100 > 10 && n100 < 20) return f5;
+    if (n10 > 1 && n10 < 5) return f2;
+    if (n10 === 1) return f1;
+    return f5;
+  }
+
+  function tripletToWords(num, feminine) {
+    var hundreds = ["", "сто", "двести", "триста", "четыреста", "пятьсот", "шестьсот", "семьсот", "восемьсот", "девятьсот"];
+    var tens = ["", "", "двадцать", "тридцать", "сорок", "пятьдесят", "шестьдесят", "семьдесят", "восемьдесят", "девяносто"];
+    var teens = ["десять", "одиннадцать", "двенадцать", "тринадцать", "четырнадцать", "пятнадцать", "шестнадцать", "семнадцать", "восемнадцать", "девятнадцать"];
+    var onesM = ["", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять"];
+    var onesF = ["", "одна", "две", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять"];
+
+    var h = Math.floor(num / 100);
+    var rem = num % 100;
+    var t = Math.floor(rem / 10);
+    var o = rem % 10;
+    var parts = [];
+    if (h) parts.push(hundreds[h]);
+    if (rem >= 10 && rem < 20) {
+      parts.push(teens[rem - 10]);
+    } else {
+      if (t) parts.push(tens[t]);
+      if (o) parts.push(feminine ? onesF[o] : onesM[o]);
+    }
+    return parts.join(" ");
+  }
+
+  function numberToWordsRu(num) {
+    var n = Math.floor(Math.abs(Number(num) || 0));
+    if (n === 0) return "Ноль";
+    var parts = [];
+    var billions = Math.floor(n / 1000000000);
+    var millions = Math.floor((n % 1000000000) / 1000000);
+    var thousands = Math.floor((n % 1000000) / 1000);
+    var rest = n % 1000;
+
+    if (billions) {
+      parts.push(tripletToWords(billions, false));
+      parts.push(morphRu(billions, "миллиард", "миллиарда", "миллиардов"));
+    }
+    if (millions) {
+      parts.push(tripletToWords(millions, false));
+      parts.push(morphRu(millions, "миллион", "миллиона", "миллионов"));
+    }
+    if (thousands) {
+      parts.push(tripletToWords(thousands, true));
+      parts.push(morphRu(thousands, "тысяча", "тысячи", "тысяч"));
+    }
+    if (rest) {
+      parts.push(tripletToWords(rest, false));
+    }
+    var res = parts.join(" ").replace(/\s+/g, " ").trim();
+    return res.charAt(0).toUpperCase() + res.slice(1);
+  }
+
+  function amountToWordsKzt(amount) {
+    var totalTiyin = Math.round(Math.abs(Number(amount) || 0) * 100);
+    var tenge = Math.floor(totalTiyin / 100);
+    var tiyin = totalTiyin % 100;
+    var tiyinStr = tiyin < 10 ? "0" + tiyin : String(tiyin);
+    return numberToWordsRu(tenge) + " тенге " + tiyinStr + " тиын";
+  }
+
+  // ==================== ХРАНЕНИЕ И ОБЛАКО SUPABASE ====================
+  function loadSeller() {
+    try {
+      var raw = localStorage.getItem(STORAGE_SELLER_KEY);
+      if (!raw) return JSON.parse(JSON.stringify(DEFAULT_SELLER));
+      var parsed = JSON.parse(raw);
+      var out = JSON.parse(JSON.stringify(DEFAULT_SELLER));
+      if (parsed && typeof parsed === "object") {
+        for (var k in out) {
+          if (Object.prototype.hasOwnProperty.call(parsed, k) && parsed[k] !== undefined) {
+            out[k] = String(parsed[k]);
+          }
+        }
+      }
+      return out;
+    } catch (e) {
+      return JSON.parse(JSON.stringify(DEFAULT_SELLER));
+    }
+  }
+
+  function saveSeller(skipCloud) {
+    localStorage.setItem(STORAGE_SELLER_KEY, JSON.stringify(seller));
+    if (!skipCloud) syncDocsToCloud();
+  }
+
+  function loadDocs() {
+    try {
+      var raw = localStorage.getItem(STORAGE_DOCS_KEY);
+      if (!raw) return [];
+      var p = JSON.parse(raw);
+      return Array.isArray(p) ? p : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveDocs(skipCloud) {
+    localStorage.setItem(STORAGE_DOCS_KEY, JSON.stringify(docs));
+    if (!skipCloud) syncDocsToCloud();
+  }
+
+  function loadCloudConfig() {
+    try {
+      var raw = localStorage.getItem(STORAGE_CLOUD_KEY);
+      if (!raw) return { url: DEFAULT_CLOUD.url, key: DEFAULT_CLOUD.key };
+      var parsed = JSON.parse(raw);
+      return {
+        url: (parsed && parsed.url) || DEFAULT_CLOUD.url,
+        key: (parsed && parsed.key) || DEFAULT_CLOUD.key
+      };
+    } catch (e) {
+      return { url: DEFAULT_CLOUD.url, key: DEFAULT_CLOUD.key };
+    }
+  }
+
+  function docCloudFetch(path, method, body) {
+    var cfg = loadCloudConfig();
+    if (!cfg.url || !cfg.key) return Promise.reject(new Error("no-cloud-config"));
+    var getToken =
+      window.KASSA_AUTH && window.KASSA_AUTH.ensureValidToken
+        ? window.KASSA_AUTH.ensureValidToken()
+        : Promise.resolve(cfg.key);
+
+    return getToken.then(function (authToken) {
+      var url = cfg.url.replace(/\/+$/, "") + "/rest/v1/" + path;
+      var headers = {
+        apikey: cfg.key,
+        Authorization: "Bearer " + authToken,
+        "Content-Type": "application/json"
+      };
+      if (method === "POST") {
+        headers.Prefer = "resolution=merge-duplicates,return=representation";
+      }
+      return fetch(url, {
+        method: method || "GET",
+        headers: headers,
+        body: body ? JSON.stringify(body) : undefined
+      }).then(function (res) {
+        if (!res.ok) {
+          return res.text().then(function (txt) {
+            throw new Error("HTTP " + res.status + ": " + txt);
+          });
+        }
+        if (res.status === 204) return null;
+        return res.json();
+      });
+    });
+  }
+
+  function syncDocsToCloud() {
+    docCloudFetch("company_documents", "POST", {
+      id: "main",
+      data: {
+        docs: docs,
+        seller: seller
+      },
+      updated_at: Date.now()
+    }).catch(function () {});
+  }
+
+  function syncDocsFromCloud() {
+    return docCloudFetch("company_documents?id=eq.main", "GET")
+      .then(function (rows) {
+        if (rows && rows.length > 0 && rows[0].data) {
+          var d = rows[0].data;
+          if (Array.isArray(d.docs)) {
+            docs = d.docs;
+            saveDocs(true);
+          }
+          if (d.seller && typeof d.seller === "object") {
+            for (var k in DEFAULT_SELLER) {
+              if (d.seller[k] !== undefined) seller[k] = String(d.seller[k]);
+            }
+            saveSeller(true);
+          }
+          renderDocsTable();
+          if (!editingDocId && docNumberInput) {
+            docNumberInput.value = String(getNextDocNumber());
+          }
+        } else if (docs.length > 0) {
+          syncDocsToCloud();
+        }
+      })
+      .catch(function () {});
+  }
+
+  // ==================== ПОЗИЦИИ ФОРМЫ ====================
+  function getNextDocNumber() {
+    var maxNum = 21;
+    for (var i = 0; i < docs.length; i++) {
+      var n = parseInt(docs[i].docNumber, 10) || 0;
+      if (n > maxNum) maxNum = n;
+    }
+    return maxNum + 1;
+  }
+
+  function createDocItemRow(itemData) {
+    var it = itemData || {};
+    var row = document.createElement("div");
+    row.className = "doc-item-row";
+    row.innerHTML =
+      '<input type="text" class="ui-input doc-it-name" placeholder="Наименование (напр. Новогодний подарок)" value="' + escapeHtml(it.name || "") + '" required>' +
+      '<input type="text" class="ui-input doc-it-code" placeholder="Код" value="' + escapeHtml(it.code || "") + '">' +
+      '<input type="text" class="ui-input doc-it-unit" placeholder="Ед." value="' + escapeHtml(it.unit || "шт.") + '" style="text-align:center;">' +
+      '<input type="number" class="ui-input doc-it-qty" min="0.001" step="any" inputmode="decimal" placeholder="Кол-во" value="' + (it.qty !== undefined ? it.qty : 1) + '" style="text-align:center;font-weight:700;">' +
+      '<input type="number" class="ui-input doc-it-price" min="0" step="any" inputmode="decimal" placeholder="Цена (₸)" value="' + (it.price !== undefined ? it.price : "") + '" style="text-align:right;">' +
+      '<div class="doc-item-sum">0 ₸</div>' +
+      '<button type="button" class="row-delete-btn wh-icon-btn doc-it-remove" title="Удалить позицию">✕</button>';
+    docItemsContainer.appendChild(row);
+    updateFormTotals();
+  }
+
+  function readItemsFromForm() {
+    var rows = docItemsContainer.querySelectorAll(".doc-item-row");
+    var list = [];
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var name = String(r.querySelector(".doc-it-name").value || "").trim();
+      var code = String(r.querySelector(".doc-it-code").value || "").trim();
+      var unit = String(r.querySelector(".doc-it-unit").value || "шт.").trim() || "шт.";
+      var qty = Math.max(0, parseNum(r.querySelector(".doc-it-qty").value));
+      var price = Math.max(0, parseNum(r.querySelector(".doc-it-price").value));
+      var total = Math.round(qty * price * 100) / 100;
+      if (name) {
+        list.push({ name: name, code: code, unit: unit, qty: qty, price: price, total: total });
+      }
+    }
+    return list;
+  }
+
+  function updateFormTotals() {
+    var rows = docItemsContainer.querySelectorAll(".doc-item-row");
+    var totalQty = 0;
+    var totalSum = 0;
+    var namedCount = 0;
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var nm = String(r.querySelector(".doc-it-name").value || "").trim();
+      var q = Math.max(0, parseNum(r.querySelector(".doc-it-qty").value));
+      var p = Math.max(0, parseNum(r.querySelector(".doc-it-price").value));
+      var s = Math.round(q * p * 100) / 100;
+      var sumEl = r.querySelector(".doc-item-sum");
+      if (sumEl) sumEl.textContent = formatMoney(s);
+      if (nm) namedCount++;
+      totalQty += q;
+      totalSum += s;
+    }
+    if (docLiveQtyText) docLiveQtyText.textContent = formatPlain(totalQty) + " шт.";
+    if (docLiveSumText) docLiveSumText.textContent = formatMoney(totalSum);
+    if (docWordsPreview) {
+      docWordsPreview.textContent =
+        "Всего наименований: " + namedCount + " · " + amountToWordsKzt(totalSum);
+    }
+  }
+
+  docItemsContainer.addEventListener("input", updateFormTotals);
+  docItemsContainer.addEventListener("click", function (e) {
+    var remBtn = e.target && e.target.closest ? e.target.closest(".doc-it-remove") : null;
+    if (!remBtn) return;
+    var rows = docItemsContainer.querySelectorAll(".doc-item-row");
+    if (rows.length <= 1) {
+      rows[0].querySelector(".doc-it-name").value = "";
+      rows[0].querySelector(".doc-it-code").value = "";
+      rows[0].querySelector(".doc-it-qty").value = "1";
+      rows[0].querySelector(".doc-it-price").value = "";
+    } else {
+      remBtn.closest(".doc-item-row").remove();
+    }
+    updateFormTotals();
+  });
+
+  if (docAddItemBtn) {
+    docAddItemBtn.addEventListener("click", function () {
+      createDocItemRow({ unit: "шт.", qty: 1 });
+    });
+  }
+
+  // ==================== АВТОПОДСКАЗКА РАНЕЕ ДОБАВЛЕННЫХ КОМПАНИЙ ====================
+  function getUniqueBuyerCompanies() {
+    var seen = {};
+    var out = [];
+    for (var i = docs.length - 1; i >= 0; i--) {
+      var d = docs[i];
+      var key = String(d.buyerName || "").trim().toLowerCase();
+      if (!key || seen[key]) continue;
+      seen[key] = true;
+      out.push({
+        name: d.buyerName || "",
+        bin: d.buyerBin || "",
+        address: d.buyerAddress || "",
+        phone: d.buyerPhone || ""
+      });
+    }
+    return out;
+  }
+
+  function renderBuyerSuggestions() {
+    if (!docBuyerSuggestList) return;
+    var q = String(docBuyerNameInput.value || "").trim().toLowerCase();
+    var all = getUniqueBuyerCompanies();
+    var matches = [];
+    for (var i = 0; i < all.length; i++) {
+      var c = all[i];
+      if (!q || c.name.toLowerCase().indexOf(q) !== -1 || c.bin.indexOf(q) !== -1) {
+        matches.push(c);
+      }
+      if (matches.length >= 8) break;
+    }
+    if (!matches.length) {
+      docBuyerSuggestList.classList.add("hidden");
+      docBuyerSuggestList.innerHTML = "";
+      return;
+    }
+    var html = "";
+    for (var j = 0; j < matches.length; j++) {
+      var m = matches[j];
+      html +=
+        '<button type="button" class="wh-suggest-item" data-doc-buyer-idx="' + j + '">' +
+          "<span><strong>" + escapeHtml(m.name) + "</strong></span>" +
+          '<span class="wh-suggest-meta">' +
+            (m.bin ? "БИН: " + escapeHtml(m.bin) : "") +
+            (m.address ? " · " + escapeHtml(m.address.slice(0, 42)) : "") +
+          "</span>" +
+        "</button>";
+    }
+    docBuyerSuggestList._matches = matches;
+    docBuyerSuggestList.innerHTML = html;
+    docBuyerSuggestList.classList.remove("hidden");
+  }
+
+  if (docBuyerNameInput) {
+    docBuyerNameInput.addEventListener("focus", renderBuyerSuggestions);
+    docBuyerNameInput.addEventListener("input", renderBuyerSuggestions);
+  }
+  if (docBuyerSuggestList) {
+    docBuyerSuggestList.addEventListener("mousedown", function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest("[data-doc-buyer-idx]") : null;
+      if (!btn) return;
+      e.preventDefault();
+      var idx = parseInt(btn.getAttribute("data-doc-buyer-idx"), 10);
+      var m = docBuyerSuggestList._matches && docBuyerSuggestList._matches[idx];
+      if (m) {
+        docBuyerNameInput.value = m.name || "";
+        if (m.bin) docBuyerBinInput.value = m.bin;
+        if (m.address) docBuyerAddressInput.value = m.address;
+        if (m.phone) docBuyerPhoneInput.value = m.phone;
+      }
+      docBuyerSuggestList.classList.add("hidden");
+    });
+  }
+  document.addEventListener("click", function (e) {
+    if (docBuyerSuggestList && !docBuyerSuggestList.classList.contains("hidden")) {
+      if (e.target !== docBuyerNameInput && !docBuyerSuggestList.contains(e.target)) {
+        docBuyerSuggestList.classList.add("hidden");
+      }
+    }
+  });
+
+  // ==================== СБРОС И СОХРАНЕНИЕ ФОРМЫ ====================
+  function resetDocForm() {
+    editingDocId = null;
+    var today = toIsoDate(new Date());
+    if (docFormHeading) docFormHeading.textContent = "Новый счёт / накладная для компании";
+    if (docNumberInput) docNumberInput.value = String(getNextDocNumber());
+    if (docInvoiceDateInput) docInvoiceDateInput.value = today;
+    if (docWaybillDateInput) docWaybillDateInput.value = today;
+    if (docStatusSelect) docStatusSelect.value = "Счёт выставлен";
+    if (docBuyerNameInput) docBuyerNameInput.value = "";
+    if (docBuyerBinInput) docBuyerBinInput.value = "";
+    if (docBuyerPhoneInput) docBuyerPhoneInput.value = "";
+    if (docBuyerAddressInput) docBuyerAddressInput.value = "";
+    if (docCommentInput) docCommentInput.value = "";
+    if (docCancelEditBtn) docCancelEditBtn.classList.add("hidden");
+    if (docSubmitBtn) docSubmitBtn.textContent = "+ Сохранить документ";
+
+    docItemsContainer.innerHTML = "";
+    createDocItemRow({ name: "Новогодний подарок", unit: "шт.", qty: 1, price: "" });
+  }
+
+  if (docCancelEditBtn) {
+    docCancelEditBtn.addEventListener("click", resetDocForm);
+  }
+
+  docForm.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var buyerName = String(docBuyerNameInput.value || "").trim();
+    if (!buyerName) {
+      alert("Введите наименование компании-покупателя.");
+      docBuyerNameInput.focus();
+      return;
+    }
+    var items = readItemsFromForm();
+    if (!items.length) {
+      alert("Добавьте хотя бы одну позицию товара/услуги.");
+      return;
+    }
+    var totalSum = 0;
+    var totalQty = 0;
+    for (var i = 0; i < items.length; i++) {
+      totalSum += items[i].total;
+      totalQty += items[i].qty;
+    }
+
+    var docNum = Math.max(1, parseInt(docNumberInput.value, 10) || getNextDocNumber());
+    var invDate = docInvoiceDateInput.value || toIsoDate(new Date());
+    var wbDate = docWaybillDateInput.value || invDate;
+
+    var existing = null;
+    if (editingDocId) {
+      for (var k = 0; k < docs.length; k++) {
+        if (docs[k].id === editingDocId) { existing = docs[k]; break; }
+      }
+    }
+
+    var payload = {
+      id: editingDocId || ("doc_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
+      docNumber: docNum,
+      invoiceDate: invDate,
+      waybillDate: wbDate,
+      status: docStatusSelect.value || "Счёт выставлен",
+      buyerName: buyerName,
+      buyerBin: String(docBuyerBinInput.value || "").replace(/\s+/g, "").trim(),
+      buyerAddress: String(docBuyerAddressInput.value || "").trim(),
+      buyerPhone: String(docBuyerPhoneInput.value || "").trim(),
+      comment: String(docCommentInput.value || "").trim(),
+      items: items,
+      totalQty: totalQty,
+      totalSum: Math.round(totalSum * 100) / 100,
+      createdAt: existing ? existing.createdAt : Date.now()
+    };
+
+    if (editingDocId) {
+      for (var j = 0; j < docs.length; j++) {
+        if (docs[j].id === editingDocId) { docs[j] = payload; break; }
+      }
+    } else {
+      docs.push(payload);
+    }
+
+    saveDocs();
+    resetDocForm();
+    renderDocsTable();
+  });
+
+  // ==================== РЕЕСТР КОМПАНИЙ И ДОКУМЕНТОВ ====================
+  function getStatusRowClass(st) {
+    if (st === "Черновик") return "doc-row-draft";
+    if (st === "Оплачен") return "doc-row-paid";
+    if (st === "Документы выданы") return "doc-row-done";
+    return "doc-row-sent";
+  }
+
+  function renderDocsTable() {
+    var pendingSum = 0;
+    var paidSum = 0;
+    var allSum = 0;
+    for (var a = 0; a < docs.length; a++) {
+      var s = parseNum(docs[a].totalSum);
+      allSum += s;
+      if (docs[a].status === "Оплачен" || docs[a].status === "Документы выданы") {
+        paidSum += s;
+      } else {
+        pendingSum += s;
+      }
+    }
+    if (docKpiTotalCount) docKpiTotalCount.textContent = String(docs.length);
+    if (docKpiPendingSum) docKpiPendingSum.textContent = formatMoney(pendingSum);
+    if (docKpiPaidSum) docKpiPaidSum.textContent = formatMoney(paidSum);
+    if (docKpiAllSum) docKpiAllSum.textContent = formatMoney(allSum);
+
+    var q = String(docSearchInput ? docSearchInput.value : "").trim().toLowerCase();
+    var fSt = docFilterStatusSelect ? docFilterStatusSelect.value : "ALL";
+
+    var filtered = docs.filter(function (d) {
+      if (fSt !== "ALL" && d.status !== fSt) return false;
+      if (q) {
+        var itemsStr = (d.items || []).map(function (x) { return x.name; }).join(" ");
+        var hay = [d.docNumber, d.buyerName, d.buyerBin, d.buyerAddress, d.buyerPhone, d.comment, itemsStr].join(" ").toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+
+    filtered.sort(function (x, y) {
+      return (Number(y.docNumber) || 0) - (Number(x.docNumber) || 0);
+    });
+
+    if (!filtered.length) {
+      docTableBody.innerHTML =
+        '<tr><td colspan="6" class="empty-state">Реестр пока пуст. Заполните компанию и позиции выше, чтобы сформировать Счёт на оплату и Накладную З-2.</td></tr>';
+      docTableFoot.innerHTML = "";
+      return;
+    }
+
+    var fSum = 0;
+    var html = "";
+    var statuses = ["Черновик", "Счёт выставлен", "Оплачен", "Документы выданы"];
+
+    for (var i = 0; i < filtered.length; i++) {
+      var d = filtered[i];
+      fSum += parseNum(d.totalSum);
+      var itemsSummary = (d.items || [])
+        .map(function (it) { return escapeHtml(it.name) + " × " + formatPlain(it.qty) + " " + escapeHtml(it.unit || "шт."); })
+        .join("<br>");
+      var stOpts = "";
+      for (var si = 0; si < statuses.length; si++) {
+        stOpts += '<option value="' + statuses[si] + '"' + (d.status === statuses[si] ? " selected" : "") + ">" + statuses[si] + "</option>";
+      }
+
+      html +=
+        '<tr class="' + getStatusRowClass(d.status) + '">' +
+          '<td style="white-space:nowrap;">' +
+            "<strong>№ " + escapeHtml(d.docNumber) + "</strong>" +
+            '<span class="cell-sub">Сч: ' + escapeHtml(formatDisplayDate(d.invoiceDate)) + "</span>" +
+            '<span class="cell-sub">Накл: ' + escapeHtml(formatDisplayDate(d.waybillDate)) + "</span>" +
+          "</td>" +
+          "<td>" +
+            "<strong>" + escapeHtml(d.buyerName) + "</strong>" +
+            (d.buyerBin ? '<span class="cell-sub">БИН/ИИН: ' + escapeHtml(d.buyerBin) + "</span>" : "") +
+            (d.buyerAddress ? '<span class="cell-sub">' + escapeHtml(d.buyerAddress) + "</span>" : "") +
+            (d.buyerPhone ? '<span class="cell-sub">Тел: ' + escapeHtml(d.buyerPhone) + "</span>" : "") +
+          "</td>" +
+          "<td>" + itemsSummary + (d.comment ? '<span class="cell-sub">' + escapeHtml(d.comment) + "</span>" : "") + "</td>" +
+          '<td class="num"><strong>' + formatMoney(d.totalSum) + "</strong></td>" +
+          '<td><select class="ui-select doc-status-select" data-doc-status="' + escapeHtml(d.id) + '">' + stOpts + "</select></td>" +
+          '<td style="text-align:right;white-space:nowrap;">' +
+            '<div class="doc-pdf-btns">' +
+              '<button type="button" class="doc-pdf-btn doc-pdf-btn-inv" data-doc-pdf-inv="' + escapeHtml(d.id) + '" title="Скачать / отправить Счёт на оплату (PDF с печатью и подписью)">Счёт PDF</button>' +
+              '<button type="button" class="doc-pdf-btn doc-pdf-btn-wb" data-doc-pdf-wb="' + escapeHtml(d.id) + '" title="Скачать / отправить Накладную Форма З-2 (PDF)">Накл. PDF</button>' +
+              '<button type="button" class="row-edit-btn wh-icon-btn" data-doc-edit="' + escapeHtml(d.id) + '" title="Редактировать">✎</button>' +
+              '<button type="button" class="row-delete-btn wh-icon-btn" data-doc-del="' + escapeHtml(d.id) + '" title="Удалить">✕</button>' +
+            "</div>" +
+          "</td>" +
+        "</tr>";
+    }
+
+    docTableBody.innerHTML = html;
+    docTableFoot.innerHTML =
+      '<tr class="orders-tfoot-row">' +
+        '<td colspan="3">ИТОГО (' + filtered.length + " док.)</td>" +
+        '<td class="num">' + formatMoney(fSum) + "</td>" +
+        '<td colspan="2"></td>' +
+      "</tr>";
+  }
+
+  if (docSearchInput) docSearchInput.addEventListener("input", renderDocsTable);
+  if (docFilterStatusSelect) docFilterStatusSelect.addEventListener("change", renderDocsTable);
+  if (docResetFiltersBtn) {
+    docResetFiltersBtn.addEventListener("click", function () {
+      if (docSearchInput) docSearchInput.value = "";
+      if (docFilterStatusSelect) docFilterStatusSelect.value = "ALL";
+      renderDocsTable();
+    });
+  }
+
+  docTableBody.addEventListener("change", function (e) {
+    var stId = e.target && e.target.getAttribute("data-doc-status");
+    if (!stId) return;
+    for (var i = 0; i < docs.length; i++) {
+      if (docs[i].id === stId) {
+        docs[i].status = e.target.value;
+        saveDocs();
+        renderDocsTable();
+        break;
+      }
+    }
+  });
+
+  function findDocById(id) {
+    for (var i = 0; i < docs.length; i++) {
+      if (docs[i].id === id) return docs[i];
+    }
+    return null;
+  }
+
+  docTableBody.addEventListener("click", function (e) {
+    var t = e.target;
+    if (!t) return;
+
+    var invId = t.getAttribute("data-doc-pdf-inv");
+    if (invId) {
+      var dInv = findDocById(invId);
+      if (dInv) generateInvoicePdf(dInv, t);
+      return;
+    }
+
+    var wbId = t.getAttribute("data-doc-pdf-wb");
+    if (wbId) {
+      var dWb = findDocById(wbId);
+      if (dWb) generateWaybillPdf(dWb, t);
+      return;
+    }
+
+    var editId = t.getAttribute("data-doc-edit");
+    if (editId) {
+      var dEd = findDocById(editId);
+      if (!dEd) return;
+      editingDocId = dEd.id;
+      if (docFormHeading) docFormHeading.textContent = "Редактирование документа № " + dEd.docNumber;
+      docNumberInput.value = String(dEd.docNumber || 1);
+      docInvoiceDateInput.value = dEd.invoiceDate || toIsoDate(new Date());
+      docWaybillDateInput.value = dEd.waybillDate || dEd.invoiceDate || toIsoDate(new Date());
+      docStatusSelect.value = dEd.status || "Счёт выставлен";
+      docBuyerNameInput.value = dEd.buyerName || "";
+      docBuyerBinInput.value = dEd.buyerBin || "";
+      docBuyerPhoneInput.value = dEd.buyerPhone || "";
+      docBuyerAddressInput.value = dEd.buyerAddress || "";
+      docCommentInput.value = dEd.comment || "";
+      docItemsContainer.innerHTML = "";
+      var its = dEd.items && dEd.items.length ? dEd.items : [{ name: "", unit: "шт.", qty: 1, price: 0 }];
+      for (var k = 0; k < its.length; k++) createDocItemRow(its[k]);
+      docCancelEditBtn.classList.remove("hidden");
+      docSubmitBtn.textContent = "Обновить документ";
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
+    var delId = t.getAttribute("data-doc-del");
+    if (delId) {
+      var dDel = findDocById(delId);
+      if (!dDel) return;
+      if (!confirm("Удалить документ № " + dDel.docNumber + " («" + dDel.buyerName + "») из реестра?")) return;
+      docs = docs.filter(function (x) { return x.id !== delId; });
+      saveDocs();
+      renderDocsTable();
+    }
+  });
+
+  // ==================== МОДАЛКА РЕКВИЗИТОВ ИП ====================
+  function openSellerModal() {
+    document.getElementById("docSelShortName").value = seller.shortName || "";
+    document.getElementById("docSelFullName").value = seller.fullName || "";
+    document.getElementById("docSelBin").value = seller.bin || "";
+    document.getElementById("docSelAddress").value = seller.address || "";
+    document.getElementById("docSelIik").value = seller.iik || "";
+    document.getElementById("docSelBank").value = seller.bank || "";
+    document.getElementById("docSelBik").value = seller.bik || "";
+    document.getElementById("docSelKbe").value = seller.kbe || "";
+    document.getElementById("docSelKnp").value = seller.knp || "";
+    document.getElementById("docSelDirector").value = seller.director || "";
+    document.getElementById("docSelAccountant").value = seller.accountant || "";
+    docSellerModal.classList.remove("hidden");
+  }
+
+  function closeSellerModal() {
+    if (docSellerModal) docSellerModal.classList.add("hidden");
+  }
+
+  if (openDocSellerBtn) openDocSellerBtn.addEventListener("click", openSellerModal);
+  if (docSellerCloseBtn) docSellerCloseBtn.addEventListener("click", closeSellerModal);
+  if (docSellerCancelBtn) docSellerCancelBtn.addEventListener("click", closeSellerModal);
+  if (docSellerModal) {
+    docSellerModal.addEventListener("click", function (e) {
+      if (e.target === docSellerModal) closeSellerModal();
+    });
+  }
+  if (docSellerSaveBtn) {
+    docSellerSaveBtn.addEventListener("click", function () {
+      seller.shortName = String(document.getElementById("docSelShortName").value || "").trim() || DEFAULT_SELLER.shortName;
+      seller.fullName = String(document.getElementById("docSelFullName").value || "").trim() || DEFAULT_SELLER.fullName;
+      seller.bin = String(document.getElementById("docSelBin").value || "").trim();
+      seller.address = String(document.getElementById("docSelAddress").value || "").trim();
+      seller.iik = String(document.getElementById("docSelIik").value || "").trim();
+      seller.bank = String(document.getElementById("docSelBank").value || "").trim();
+      seller.bik = String(document.getElementById("docSelBik").value || "").trim();
+      seller.kbe = String(document.getElementById("docSelKbe").value || "").trim();
+      seller.knp = String(document.getElementById("docSelKnp").value || "").trim();
+      seller.director = String(document.getElementById("docSelDirector").value || "").trim();
+      seller.accountant = String(document.getElementById("docSelAccountant").value || "").trim() || "Не предусмотрен";
+      saveSeller();
+      closeSellerModal();
+    });
+  }
+
+  // ==================== ГЕНЕРАЦИЯ PDF: СЧЁТ НА ОПЛАТУ И НАКЛАДНАЯ З-2 ====================
+  function loadAssetAsDataUrl(url) {
+    return new Promise(function (resolve) {
+      var img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = function () {
+        try {
+          var canvas = document.createElement("canvas");
+          canvas.width = img.naturalWidth || img.width;
+          canvas.height = img.naturalHeight || img.height;
+          var ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0);
+          resolve(canvas.toDataURL("image/png"));
+        } catch (e) {
+          resolve(url);
+        }
+      };
+      img.onerror = function () { resolve(""); };
+      img.src = url;
+    });
+  }
+
+  function preloadStampAndSign() {
+    var p1 = cachedStampDataUrl
+      ? Promise.resolve(cachedStampDataUrl)
+      : loadAssetAsDataUrl("doc_stamp.png").then(function (u) { cachedStampDataUrl = u; return u; });
+    var p2 = cachedSignDataUrl
+      ? Promise.resolve(cachedSignDataUrl)
+      : loadAssetAsDataUrl("doc_signature.png").then(function (u) { cachedSignDataUrl = u; return u; });
+    return Promise.all([p1, p2]).then(function (res) {
+      return { stamp: res[0], sign: res[1] };
+    });
+  }
+
+  function safeFilenamePart(str) {
+    return String(str || "")
+      .replace(/[«»"'\\/:*?<>|]+/g, "")
+      .replace(/\s+/g, "_")
+      .slice(0, 32)
+      .replace(/^_+|_+$/g, "");
+  }
+
+  function saveOrSharePdfBlob(blob, fileName, shareTitle) {
+    var pdfFile = null;
+    try {
+      pdfFile = new File([blob], fileName, { type: "application/pdf" });
+    } catch (e) {
+      pdfFile = null;
+    }
+
+    var canShare = !!(
+      pdfFile &&
+      navigator.share &&
+      navigator.canShare &&
+      navigator.canShare({ files: [pdfFile] })
+    );
+
+    if (canShare) {
+      return navigator
+        .share({ files: [pdfFile], title: shareTitle || fileName })
+        .catch(function (err) {
+          if (err && err.name === "AbortError") return;
+          triggerBlobDownload(blob, fileName);
+        });
+    }
+    triggerBlobDownload(blob, fileName);
+    return Promise.resolve();
+  }
+
+  function triggerBlobDownload(blob, fileName) {
+    var URLApi = window.URL || window.webkitURL;
+    var url = URLApi.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () {
+      try { URLApi.revokeObjectURL(url); } catch (e) {}
+    }, 1500);
+  }
+
+  function buildInvoiceNode(doc, assets) {
+    var items = doc.items || [];
+    var totalSum = 0;
+    var rowsHtml = "";
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      var s = Math.round(parseNum(it.qty) * parseNum(it.price) * 100) / 100;
+      totalSum += s;
+      rowsHtml +=
+        '<tr style="page-break-inside:avoid;break-inside:avoid;">' +
+          '<td style="border:1px solid #000;padding:4px 6px;text-align:center;">' + (i + 1) + "</td>" +
+          '<td style="border:1px solid #000;padding:4px 6px;text-align:center;">' + escapeHtml(it.code || "") + "</td>" +
+          '<td style="border:1px solid #000;padding:4px 6px;">' + escapeHtml(it.name || "") + "</td>" +
+          '<td style="border:1px solid #000;padding:4px 6px;text-align:right;white-space:nowrap;">' + format1cDec(it.qty, 3) + "</td>" +
+          '<td style="border:1px solid #000;padding:4px 6px;text-align:center;white-space:nowrap;">' + escapeHtml(it.unit || "шт.") + "</td>" +
+          '<td style="border:1px solid #000;padding:4px 6px;text-align:right;white-space:nowrap;">' + format1cDec(it.price, 2) + "</td>" +
+          '<td style="border:1px solid #000;padding:4px 6px;text-align:right;white-space:nowrap;">' + format1cDec(s, 2) + "</td>" +
+        "</tr>";
+    }
+
+    var supplierLine =
+      "БИН / ИИН " + escapeHtml(seller.bin) + ", " +
+      escapeHtml(seller.shortName) +
+      (seller.address ? ", " + escapeHtml(seller.address) : "");
+
+    var buyerParts = [];
+    if (doc.buyerBin) buyerParts.push("БИН/ИИН " + escapeHtml(doc.buyerBin));
+    if (doc.buyerName) buyerParts.push(escapeHtml(doc.buyerName));
+    if (doc.buyerAddress) buyerParts.push(escapeHtml(doc.buyerAddress));
+    var buyerLine = buyerParts.join(", ");
+
+    var stampHtml = assets && assets.stamp
+      ? '<img src="' + assets.stamp + '" style="position:absolute;left:225px;top:-22px;width:155px;height:146px;pointer-events:none;z-index:2;" alt="">'
+      : "";
+    var signHtml = assets && assets.sign
+      ? '<img src="' + assets.sign + '" style="position:absolute;left:190px;top:-20px;width:82px;height:88px;pointer-events:none;z-index:3;" alt="">'
+      : "";
+
+    var root = document.createElement("div");
+    root.style.cssText =
+      "width:100%;box-sizing:border-box;padding:12px 18px 40px 18px;background:#ffffff;color:#000000;" +
+      "font-family:Arial,'Helvetica Neue',Helvetica,sans-serif;font-size:11px;line-height:1.35;";
+
+    root.innerHTML =
+      '<div style="width:72%;margin-left:auto;text-align:center;font-size:9.5px;line-height:1.3;margin-bottom:18px;">' +
+        "Внимание! Оплата данного счета означает согласие с условиями поставки товара. Уведомление об оплате обязательно, в противном случае не гарантируется наличие товара на складе. Товар отпускается по факту прихода денег на р/с Поставщика, самовывозом, при наличии доверенности и документов удостоверяющих личность." +
+      "</div>" +
+
+      '<table style="width:100%;border-collapse:collapse;margin-bottom:18px;font-size:10.5px;">' +
+        "<tr>" +
+          '<td style="border:1px solid #000;padding:4px 7px;width:54%;vertical-align:top;">' +
+            "<strong>Бенефициар:</strong><br><strong>" + escapeHtml(seller.shortName) + "</strong>" +
+          "</td>" +
+          '<td style="border:1px solid #000;padding:4px 7px;width:27%;text-align:center;vertical-align:top;">' +
+            "<strong>ИИК</strong><br><strong>" + escapeHtml(seller.iik) + "</strong>" +
+          "</td>" +
+          '<td style="border:1px solid #000;padding:4px 7px;width:19%;text-align:center;vertical-align:top;">' +
+            "<strong>КБЕ</strong><br><strong>" + escapeHtml(seller.kbe) + "</strong>" +
+          "</td>" +
+        "</tr>" +
+        "<tr>" +
+          '<td style="border:1px solid #000;padding:4px 7px;vertical-align:top;">' +
+            "Банк бенефициара:<br>" + escapeHtml(seller.bank) +
+          "</td>" +
+          '<td style="border:1px solid #000;padding:4px 7px;text-align:center;vertical-align:top;">' +
+            "<strong>БИК</strong><br><strong>" + escapeHtml(seller.bik) + "</strong>" +
+          "</td>" +
+          '<td style="border:1px solid #000;padding:4px 7px;text-align:center;vertical-align:top;">' +
+            "<strong>Код назначения платежа</strong><br><strong>" + escapeHtml(seller.knp) + "</strong>" +
+          "</td>" +
+        "</tr>" +
+      "</table>" +
+
+      '<div style="font-size:16px;font-weight:700;padding-bottom:6px;border-bottom:2px solid #000;margin-bottom:12px;">' +
+        "Счет на оплату № " + escapeHtml(doc.docNumber) + ", от " + escapeHtml(formatDisplayDate(doc.invoiceDate)) + " г." +
+      "</div>" +
+
+      '<table style="width:100%;border-collapse:collapse;margin-bottom:16px;font-size:11px;">' +
+        "<tr>" +
+          '<td style="width:92px;padding:4px 0;vertical-align:top;">Поставщик:</td>' +
+          '<td style="padding:4px 0;font-weight:700;">' + supplierLine + "</td>" +
+        "</tr>" +
+        "<tr>" +
+          '<td style="width:92px;padding:6px 0 4px 0;vertical-align:top;">Покупатель:</td>' +
+          '<td style="padding:6px 0 4px 0;font-weight:700;">' + buyerLine + "</td>" +
+        "</tr>" +
+      "</table>" +
+
+      '<table style="width:100%;border-collapse:collapse;border:2px solid #000;font-size:10.5px;margin-bottom:8px;">' +
+        "<thead>" +
+          "<tr>" +
+            '<th style="border:1px solid #000;padding:4px 6px;width:34px;text-align:center;">№</th>' +
+            '<th style="border:1px solid #000;padding:4px 6px;width:72px;text-align:center;">Коды</th>' +
+            '<th style="border:1px solid #000;padding:4px 6px;text-align:center;">Наименование</th>' +
+            '<th style="border:1px solid #000;padding:4px 6px;width:68px;text-align:center;">Кол-во</th>' +
+            '<th style="border:1px solid #000;padding:4px 6px;width:44px;text-align:center;">Ед.</th>' +
+            '<th style="border:1px solid #000;padding:4px 6px;width:82px;text-align:center;">Цена</th>' +
+            '<th style="border:1px solid #000;padding:4px 6px;width:92px;text-align:center;">Сумма</th>' +
+          "</tr>" +
+        "</thead>" +
+        "<tbody>" + rowsHtml + "</tbody>" +
+      "</table>" +
+
+      '<table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:10px;">' +
+        "<tr>" +
+          '<td style="text-align:right;padding:2px 10px;font-weight:700;">Итого:</td>' +
+          '<td style="width:96px;text-align:right;padding:2px 4px;font-weight:700;white-space:nowrap;">' + format1cDec(totalSum, 2) + "</td>" +
+        "</tr>" +
+        "<tr>" +
+          '<td style="text-align:right;padding:2px 10px;font-weight:700;">Без налога (НДС)</td>' +
+          '<td style="width:96px;text-align:right;padding:2px 4px;font-weight:700;">-</td>' +
+        "</tr>" +
+      "</table>" +
+
+      '<div style="font-size:10.5px;margin-bottom:4px;">' +
+        "Всего наименований " + items.length + ", на сумму " + format1cDec(totalSum, 2) + " KZT" +
+      "</div>" +
+      '<div style="font-size:11px;font-weight:700;padding-bottom:8px;border-bottom:2px solid #000;margin-bottom:24px;">' +
+        "(" + escapeHtml(amountToWordsKzt(totalSum)) + ")" +
+      "</div>" +
+
+      '<div style="position:relative;min-height:135px;padding-top:16px;font-size:11px;">' +
+        stampHtml +
+        signHtml +
+        '<div style="position:relative;z-index:1;display:flex;align-items:flex-end;gap:14px;">' +
+          '<span style="font-weight:700;min-width:95px;">Исполнитель</span>' +
+          '<span style="display:inline-block;width:240px;border-bottom:1px solid #000;">&nbsp;</span>' +
+          "<span>/" + escapeHtml(seller.director) + "/</span>" +
+        "</div>" +
+      "</div>";
+
+    return root;
+  }
+
+  function buildWaybillNode(doc) {
+    var items = doc.items || [];
+    var totalQty = 0;
+    var totalSum = 0;
+    var rowsHtml = "";
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      var q = parseNum(it.qty);
+      var p = parseNum(it.price);
+      var s = Math.round(q * p * 100) / 100;
+      totalQty += q;
+      totalSum += s;
+      rowsHtml +=
+        '<tr style="page-break-inside:avoid;break-inside:avoid;">' +
+          '<td style="border:1px solid #000;padding:4px 5px;text-align:center;">' + (i + 1) + "</td>" +
+          '<td style="border:1px solid #000;padding:4px 6px;">' + escapeHtml(it.name || "") + "</td>" +
+          '<td style="border:1px solid #000;padding:4px 5px;text-align:center;">' + escapeHtml(it.code || "-") + "</td>" +
+          '<td style="border:1px solid #000;padding:4px 5px;text-align:center;">' + escapeHtml(it.unit || "Шт.") + "</td>" +
+          '<td style="border:1px solid #000;padding:4px 5px;text-align:right;white-space:nowrap;">' + format1cDec(q, 2) + "</td>" +
+          '<td style="border:1px solid #000;padding:4px 5px;text-align:right;white-space:nowrap;">' + format1cDec(q, 2) + "</td>" +
+          '<td style="border:1px solid #000;padding:4px 5px;text-align:right;white-space:nowrap;">' + format1cDec(p, 2) + "</td>" +
+          '<td style="border:1px solid #000;padding:4px 5px;text-align:right;white-space:nowrap;">' + format1cDec(s, 2) + "</td>" +
+          '<td style="border:1px solid #000;padding:4px 5px;text-align:center;">-</td>' +
+        "</tr>";
+    }
+
+    var root = document.createElement("div");
+    root.style.cssText =
+      "width:100%;box-sizing:border-box;padding:10px 14px 18px 14px;background:#ffffff;color:#000000;" +
+      "font-family:Arial,'Helvetica Neue',Helvetica,sans-serif;font-size:10px;line-height:1.3;";
+
+    root.innerHTML =
+      '<div style="text-align:right;font-size:9px;font-style:italic;margin-bottom:4px;">' +
+        "Приложение 26<br>к приказу Министра финансов<br>Республики Казахстан<br>от 20 декабря 2012 года № 562" +
+      "</div>" +
+      '<div style="text-align:right;font-size:9.5px;margin-bottom:8px;">Форма З-2</div>' +
+
+      '<table style="width:100%;border-collapse:collapse;margin-bottom:10px;font-size:10px;">' +
+        "<tr>" +
+          '<td style="width:27%;">Организация (индивидуальный предприниматель)</td>' +
+          '<td style="width:49%;border-bottom:1px solid #000;text-align:center;font-weight:700;padding:2px 4px;">' + escapeHtml(seller.fullName) + "</td>" +
+          '<td style="width:9%;text-align:right;padding-right:6px;">ИИН/БИН</td>' +
+          '<td style="width:15%;border:1px solid #000;text-align:center;font-weight:700;padding:3px 4px;">' + escapeHtml(seller.bin) + "</td>" +
+        "</tr>" +
+      "</table>" +
+
+      '<div style="display:flex;justify-content:flex-end;margin-bottom:10px;">' +
+        '<table style="border-collapse:collapse;font-size:10px;">' +
+          "<tr>" +
+            '<td style="border:1px solid #000;padding:2px 10px;text-align:center;">Номер</td>' +
+            '<td style="border:1px solid #000;padding:2px 12px;text-align:center;">Дата</td>' +
+          "</tr>" +
+          "<tr>" +
+            '<td style="border:1px solid #000;padding:3px 10px;text-align:center;font-weight:700;">' + escapeHtml(padDocNumber(doc.docNumber, 11)) + "</td>" +
+            '<td style="border:1px solid #000;padding:3px 12px;text-align:center;font-weight:700;">' + escapeHtml(formatDisplayDate(doc.waybillDate || doc.invoiceDate)) + "</td>" +
+          "</tr>" +
+        "</table>" +
+      "</div>" +
+
+      '<div style="text-align:center;font-size:12.5px;font-weight:700;margin-bottom:10px;">' +
+        "НАКЛАДНАЯ НА ОТПУСК ЗАПАСОВ НА СТОРОНУ" +
+      "</div>" +
+
+      '<table style="width:100%;border-collapse:collapse;margin-bottom:12px;font-size:9.5px;">' +
+        "<tr>" +
+          '<th style="border:1px solid #000;padding:4px;font-weight:400;width:23%;">Организация (индивидуальный предприниматель) - отправитель</th>' +
+          '<th style="border:1px solid #000;padding:4px;font-weight:400;width:21%;">Организация (индивидуальный предприниматель) - получатель</th>' +
+          '<th style="border:1px solid #000;padding:4px;font-weight:400;width:20%;">Ответственный за поставку (Ф.И.О.)</th>' +
+          '<th style="border:1px solid #000;padding:4px;font-weight:400;width:16%;">Транспортная организация</th>' +
+          '<th style="border:1px solid #000;padding:4px;font-weight:400;width:20%;">Товарно-транспортная накладная (номер, дата)</th>' +
+        "</tr>" +
+        "<tr>" +
+          '<td style="border:1px solid #000;padding:8px 5px;text-align:center;">' + escapeHtml(seller.fullName) + "</td>" +
+          '<td style="border:1px solid #000;padding:8px 5px;text-align:center;">' + escapeHtml(doc.buyerName) + "</td>" +
+          '<td style="border:1px solid #000;padding:8px 5px;text-align:center;">' + escapeHtml(seller.director) + "</td>" +
+          '<td style="border:1px solid #000;padding:8px 5px;text-align:center;"></td>' +
+          '<td style="border:1px solid #000;padding:8px 5px;text-align:center;"></td>' +
+        "</tr>" +
+      "</table>" +
+
+      '<table style="width:100%;border-collapse:collapse;margin-bottom:12px;font-size:9.5px;">' +
+        "<thead>" +
+          "<tr>" +
+            '<th rowspan="2" style="border:1px solid #000;padding:4px;font-weight:400;width:44px;">Номер по порядку</th>' +
+            '<th rowspan="2" style="border:1px solid #000;padding:4px;font-weight:400;">Наименование, характеристика</th>' +
+            '<th rowspan="2" style="border:1px solid #000;padding:4px;font-weight:400;width:76px;">Номенклатурный номер</th>' +
+            '<th rowspan="2" style="border:1px solid #000;padding:4px;font-weight:400;width:58px;">Единица измерения</th>' +
+            '<th colspan="2" style="border:1px solid #000;padding:3px;font-weight:400;">Количество</th>' +
+            '<th rowspan="2" style="border:1px solid #000;padding:4px;font-weight:400;width:96px;">Цена за единицу, в KZT</th>' +
+            '<th rowspan="2" style="border:1px solid #000;padding:4px;font-weight:400;width:102px;">Сумма без НДС, в KZT</th>' +
+            '<th rowspan="2" style="border:1px solid #000;padding:4px;font-weight:400;width:88px;">Сумма НДС, в KZT</th>' +
+          "</tr>" +
+          "<tr>" +
+            '<th style="border:1px solid #000;padding:3px;font-weight:400;width:76px;">подлежит отпуску</th>' +
+            '<th style="border:1px solid #000;padding:3px;font-weight:400;width:68px;">отпущено</th>' +
+          "</tr>" +
+          '<tr style="text-align:center;">' +
+            '<td style="border:1px solid #000;padding:2px;">1</td>' +
+            '<td style="border:1px solid #000;padding:2px;">2</td>' +
+            '<td style="border:1px solid #000;padding:2px;">3</td>' +
+            '<td style="border:1px solid #000;padding:2px;">4</td>' +
+            '<td style="border:1px solid #000;padding:2px;">5</td>' +
+            '<td style="border:1px solid #000;padding:2px;">6</td>' +
+            '<td style="border:1px solid #000;padding:2px;">7</td>' +
+            '<td style="border:1px solid #000;padding:2px;">8</td>' +
+            '<td style="border:1px solid #000;padding:2px;">9</td>' +
+          "</tr>" +
+        "</thead>" +
+        "<tbody>" + rowsHtml + "</tbody>" +
+        "<tfoot>" +
+          "<tr>" +
+            '<td colspan="4" style="padding:4px 6px;text-align:right;font-weight:700;">Итого</td>' +
+            '<td style="border:1px solid #000;padding:4px 5px;text-align:right;font-weight:700;white-space:nowrap;">' + format1cDec(totalQty, 2) + "</td>" +
+            '<td style="border:1px solid #000;padding:4px 5px;text-align:right;font-weight:700;white-space:nowrap;">' + format1cDec(totalQty, 2) + "</td>" +
+            '<td style="border:1px solid #000;padding:4px 5px;text-align:center;">x</td>' +
+            '<td style="border:1px solid #000;padding:4px 5px;text-align:right;font-weight:700;white-space:nowrap;">' + format1cDec(totalSum, 2) + "</td>" +
+            '<td style="border:1px solid #000;padding:4px 5px;text-align:center;font-weight:700;">Без НДС</td>' +
+          "</tr>" +
+        "</tfoot>" +
+      "</table>" +
+
+      '<div style="display:flex;align-items:baseline;gap:8px;margin-bottom:14px;font-size:10px;flex-wrap:wrap;">' +
+        "<span>Всего отпущено количество запасов (прописью)</span>" +
+        '<span style="flex:0.6;min-width:120px;border-bottom:1px solid #000;text-align:center;font-style:italic;font-weight:700;">' + escapeHtml(numberToWordsRu(totalQty)) + "</span>" +
+        "<span>на сумму (прописью), в KZT</span>" +
+        '<span style="flex:1.4;min-width:240px;border-bottom:1px solid #000;text-align:center;font-style:italic;font-weight:700;">' + escapeHtml(amountToWordsKzt(totalSum)) + "</span>" +
+      "</div>" +
+
+      '<table style="width:100%;border-collapse:collapse;font-size:9.5px;">' +
+        "<tr>" +
+          '<td style="width:52%;vertical-align:top;padding-right:16px;">' +
+            '<div style="display:flex;align-items:flex-end;gap:6px;margin-bottom:14px;">' +
+              '<span style="min-width:96px;">Отпуск разрешил</span>' +
+              '<span style="flex:1;text-align:center;"><div style="border-bottom:1px solid #000;">Руководитель</div><div style="font-size:8px;font-style:italic;">должность</div></span>' +
+              "<span>/</span>" +
+              '<span style="flex:0.8;text-align:center;"><div style="border-bottom:1px solid #000;">&nbsp;</div><div style="font-size:8px;font-style:italic;">подпись</div></span>' +
+              "<span>/</span>" +
+              '<span style="flex:1.2;text-align:center;"><div style="border-bottom:1px solid #000;">' + escapeHtml(seller.director) + '</div><div style="font-size:8px;font-style:italic;">расшифровка подписи</div></span>' +
+            "</div>" +
+            '<div style="display:flex;align-items:flex-end;gap:6px;margin-bottom:10px;">' +
+              '<span style="min-width:96px;">Главный бухгалтер</span>' +
+              '<span style="flex:0.9;text-align:center;"><div style="border-bottom:1px solid #000;">&nbsp;</div><div style="font-size:8px;font-style:italic;">подпись</div></span>' +
+              "<span>/</span>" +
+              '<span style="flex:1.3;text-align:center;"><div style="border-bottom:1px solid #000;">' + escapeHtml(seller.accountant || "Не предусмотрен") + '</div><div style="font-size:8px;font-style:italic;">расшифровка подписи</div></span>' +
+            "</div>" +
+            '<div style="font-weight:700;margin:8px 0 10px 0;">М.П.</div>' +
+            '<div style="display:flex;align-items:flex-end;gap:6px;">' +
+              '<span style="min-width:96px;">Отпустил</span>' +
+              '<span style="flex:0.9;text-align:center;"><div style="border-bottom:1px solid #000;">&nbsp;</div><div style="font-size:8px;font-style:italic;">подпись</div></span>' +
+              "<span>/</span>" +
+              '<span style="flex:1.3;text-align:center;"><div style="border-bottom:1px solid #000;">' + escapeHtml(seller.director) + '</div><div style="font-size:8px;font-style:italic;">расшифровка подписи</div></span>' +
+            "</div>" +
+          "</td>" +
+          '<td style="width:48%;vertical-align:top;padding-left:16px;">' +
+            '<div style="display:flex;align-items:flex-end;gap:6px;margin-bottom:14px;">' +
+              '<span style="white-space:nowrap;">По доверенности</span>' +
+              '<span style="flex:1;border-bottom:1px solid #000;">&nbsp;</span>' +
+            "</div>" +
+            '<div style="display:flex;align-items:flex-end;gap:6px;margin-bottom:46px;">' +
+              '<span style="white-space:nowrap;">выданной</span>' +
+              '<span style="flex:1;border-bottom:1px solid #000;">&nbsp;</span>' +
+            "</div>" +
+            '<div style="display:flex;align-items:flex-end;gap:6px;">' +
+              '<span style="white-space:nowrap;">Запасы получил</span>' +
+              '<span style="flex:0.9;text-align:center;"><div style="border-bottom:1px solid #000;">&nbsp;</div><div style="font-size:8px;font-style:italic;">подпись</div></span>' +
+              "<span>/</span>" +
+              '<span style="flex:1.2;text-align:center;"><div style="border-bottom:1px solid #000;">&nbsp;</div><div style="font-size:8px;font-style:italic;">расшифровка подписи</div></span>' +
+            "</div>" +
+          "</td>" +
+        "</tr>" +
+      "</table>";
+
+    return root;
+  }
+
+  function generateInvoicePdf(doc, triggerBtn) {
+    if (typeof window.html2pdf !== "function") {
+      alert("Модуль PDF ещё загружается. Повторите через пару секунд.");
+      return;
+    }
+    var origText = triggerBtn ? triggerBtn.textContent : "";
+    if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "PDF..."; }
+
+    var fileName = "Счет_№" + doc.docNumber + "_" + safeFilenamePart(doc.buyerName) + ".pdf";
+    preloadStampAndSign()
+      .then(function (assets) {
+        var el = buildInvoiceNode(doc, assets);
+        var opt = {
+          margin: [10, 10, 10, 10],
+          filename: fileName,
+          image: { type: "jpeg", quality: 0.96 },
+          html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false, scrollX: 0, scrollY: 0 },
+          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+          pagebreak: { mode: ["avoid-all", "css", "legacy"] }
+        };
+        return window.html2pdf().set(opt).from(el).outputPdf("blob");
+      })
+      .then(function (blob) {
+        if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = origText; }
+        return saveOrSharePdfBlob(blob, fileName, "Счет на оплату № " + doc.docNumber);
+      })
+      .catch(function () {
+        if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = origText; }
+        alert("Не удалось сформировать Счёт PDF.");
+      });
+  }
+
+  function generateWaybillPdf(doc, triggerBtn) {
+    if (typeof window.html2pdf !== "function") {
+      alert("Модуль PDF ещё загружается. Повторите через пару секунд.");
+      return;
+    }
+    var origText = triggerBtn ? triggerBtn.textContent : "";
+    if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "PDF..."; }
+
+    var fileName = "Накладная_З2_№" + doc.docNumber + "_" + safeFilenamePart(doc.buyerName) + ".pdf";
+    var el = buildWaybillNode(doc);
+    var opt = {
+      margin: [8, 8, 8, 8],
+      filename: fileName,
+      image: { type: "jpeg", quality: 0.96 },
+      html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false, scrollX: 0, scrollY: 0 },
+      jsPDF: { unit: "mm", format: "a4", orientation: "landscape" },
+      pagebreak: { mode: ["avoid-all", "css", "legacy"] }
+    };
+
+    window.html2pdf()
+      .set(opt)
+      .from(el)
+      .outputPdf("blob")
+      .then(function (blob) {
+        if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = origText; }
+        return saveOrSharePdfBlob(blob, fileName, "Накладная Форма З-2 № " + doc.docNumber);
+      })
+      .catch(function () {
+        if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = origText; }
+        alert("Не удалось сформировать Накладную PDF.");
+      });
+  }
+
+  if (refreshPageBtn) {
+    refreshPageBtn.addEventListener("click", function () {
+      syncDocsFromCloud();
+    });
+  }
+
+  // Инициализация
+  resetDocForm();
+  renderDocsTable();
+  if (window.KASSA_AUTH && window.KASSA_AUTH.whenAuthenticated) {
+    window.KASSA_AUTH.whenAuthenticated(function () {
+      syncDocsFromCloud();
+    });
+  } else {
+    syncDocsFromCloud();
+  }
+})();

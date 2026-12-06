@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261206_p5">
+  <link rel="stylesheet" href="styles.css?v=20261206_p6">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -1008,6 +1008,7 @@
                 <button type="button" id="syncWhSheetToolbarBtn" class="btn btn-secondary btn-compact wh-export-btn" title="Выгрузить складской учёт на лист «Склад» в Google Таблице">В Таблицу</button>
                 <button type="button" id="whExportXlsxBtn" class="btn btn-secondary btn-compact wh-export-btn" title="Скачать отчёт в Excel (.xlsx) по текущим фильтрам">Excel</button>
                 <button type="button" id="whExportPdfBtn" class="btn btn-secondary btn-compact wh-export-btn" title="Открыть / сохранить отчёт в PDF по текущим фильтрам">PDF</button>
+                <button type="button" id="whShareWhatsappPdfBtn" class="btn btn-secondary btn-compact wh-wa-pdf-btn" title="Сформировать PDF по текущим фильтрам и отправить в WhatsApp">Отправить в WhatsApp (PDF)</button>
                 <button type="button" id="whResetFiltersBtn" class="btn btn-secondary btn-compact" title="Сбросить все активные фильтры">Сбросить фильтры</button>
               </div>
             </div>
@@ -1386,10 +1387,11 @@
   </div>
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="auth.js"></script>
   <script src="app.js"></script>
   <script src="orders.js"></script>
-  <script src="warehouse.js?v=20261206_p5"></script>
+  <script src="warehouse.js?v=20261206_p6"></script>
 </body>
 </html>

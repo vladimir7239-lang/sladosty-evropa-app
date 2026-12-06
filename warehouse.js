@@ -122,6 +122,7 @@
   var whResetFiltersBtn = document.getElementById("whResetFiltersBtn");
   var whExportXlsxBtn = document.getElementById("whExportXlsxBtn");
   var whExportPdfBtn = document.getElementById("whExportPdfBtn");
+  var whShareWhatsappPdfBtn = document.getElementById("whShareWhatsappPdfBtn");
   var refreshCloudBtn = document.getElementById("refreshCloudBtn");
   var whInlinePricePopover = document.getElementById("whInlinePricePopover");
   var whPricePopTitle = document.getElementById("whPricePopTitle");
@@ -3582,6 +3583,243 @@
 
   if (whExportXlsxBtn) whExportXlsxBtn.addEventListener("click", exportWarehouseXlsx);
   if (whExportPdfBtn) whExportPdfBtn.addEventListener("click", exportWarehousePdf);
+
+  // ==================== ОТПРАВКА PDF В WHATSAPP (html2pdf.js + Web Share API) ====================
+  function resolveReportPeriodDates(list) {
+    var todayIso = toIsoDate(new Date());
+    var minIso = "";
+    var maxIso = "";
+    for (var i = 0; i < (list || []).length; i++) {
+      var d = String(list[i].date || "").trim();
+      if (!d) continue;
+      if (!minIso || d < minIso) minIso = d;
+      if (!maxIso || d > maxIso) maxIso = d;
+    }
+    var fromIso = whFilterDateFromIso || minIso || todayIso;
+    var toIso = whFilterDateToIso || maxIso || fromIso || todayIso;
+    if (fromIso > toIso) {
+      var tmp = fromIso;
+      fromIso = toIso;
+      toIso = tmp;
+    }
+    var fromDisplay = formatDisplayDate(fromIso);
+    var toDisplay = formatDisplayDate(toIso);
+    return {
+      fromIso: fromIso,
+      toIso: toIso,
+      fromDisplay: fromDisplay,
+      toDisplay: toDisplay,
+      fileName: "Отчет_с_" + fromDisplay + "_по_" + toDisplay + ".pdf"
+    };
+  }
+
+  function downloadPdfBlob(blob, fileName) {
+    var URLApi = window.URL || window.webkitURL;
+    var url = URLApi.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () {
+      try { URLApi.revokeObjectURL(url); } catch (e) {}
+    }, 1500);
+  }
+
+  function buildWhatsappPdfNode(list, period) {
+    var filterText = getActiveFiltersSummary();
+    var sumIn = 0;
+    var sumOut = 0;
+    var sumBoxes = 0;
+    var rowsHtml = "";
+
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      var isOut = it.type === "out";
+      var isNoPrice = !isOut && parseNum(it.price) <= 0;
+      var tStr = formatEntryTime(it.createdAt);
+      var dateLabel = formatDisplayDate(it.date) + (tStr ? " " + tStr : "");
+      if (isOut) {
+        sumOut += parseNum(it.expense);
+      } else {
+        sumIn += parseNum(it.total);
+        sumBoxes += parseNum(it.boxes);
+      }
+      var rowBg = isOut ? "#fff7eb" : isNoPrice ? "#fee2e2" : "#f3fbf5";
+      var priceColor = isNoPrice ? "#b91c1c" : "#2d1e17";
+      rowsHtml +=
+        '<tr style="background:' + rowBg + ';page-break-inside:avoid;break-inside:avoid;">' +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;white-space:nowrap;">' + escapeHtml(dateLabel) + "</td>" +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;">' + escapeHtml(it.supplier || "—") + "</td>" +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;"><strong>' + escapeHtml(it.name || "") + "</strong>" + (isOut ? ' <span style="color:#8c7668;font-size:10px;">(Расход)</span>' : "") + "</td>" +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;text-align:right;white-space:nowrap;">' + (isOut ? "—" : formatPlain(it.boxes)) + "</td>" +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;text-align:right;white-space:nowrap;">' + (isOut ? "—" : formatPlain(it.perBox)) + "</td>" +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;text-align:right;white-space:nowrap;color:' + priceColor + ';font-weight:700;">' + (isOut ? "—" : formatPlain(it.price) + " ₸") + "</td>" +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;text-align:right;white-space:nowrap;color:#1b5e20;font-weight:700;">' + (isOut ? "—" : formatMoney(it.total)) + "</td>" +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;text-align:right;white-space:nowrap;color:#c2410c;font-weight:700;">' + (isOut ? formatMoney(it.expense) : "—") + "</td>" +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;">' + escapeHtml(it.comment || "") + "</td>" +
+        "</tr>";
+    }
+
+    var bal = Math.round(sumIn - sumOut);
+    var nowDate = formatDisplayDate(toIsoDate(new Date())) + " " + formatEntryTime(Date.now());
+
+    var root = document.createElement("div");
+    root.style.cssText =
+      "width:1020px;box-sizing:border-box;padding:18px 20px;background:#ffffff;color:#2d1e17;" +
+      "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:12px;line-height:1.35;";
+
+    root.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #1b5e20;padding-bottom:8px;margin-bottom:10px;">' +
+        "<div>" +
+          '<div style="font-size:18px;font-weight:800;color:#1b5e20;margin-bottom:3px;">Sladosty Evropa — Отчёт по складу</div>' +
+          '<div style="font-size:12.5px;font-weight:700;color:#2d1e17;margin-bottom:2px;">Период: с ' + escapeHtml(period.fromDisplay) + " по " + escapeHtml(period.toDisplay) + "</div>" +
+          '<div style="font-size:11px;color:#5c4b41;">Фильтры: ' + escapeHtml(filterText) + "</div>" +
+        "</div>" +
+        '<div style="text-align:right;font-size:11px;color:#5c4b41;white-space:nowrap;">Сформировано:<br><strong>' + escapeHtml(nowDate) + "</strong></div>" +
+      "</div>" +
+      '<div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;">' +
+        '<div style="flex:1;min-width:160px;padding:7px 11px;border-radius:8px;border:1px solid #c6e6cb;background:#f0faf2;">' +
+          '<div style="font-size:10px;text-transform:uppercase;color:#5c4b41;">Приход товара</div>' +
+          '<div style="font-size:14px;font-weight:800;color:#1b5e20;white-space:nowrap;">' + formatMoney(sumIn) + "</div>" +
+        "</div>" +
+        '<div style="flex:1;min-width:160px;padding:7px 11px;border-radius:8px;border:1px solid #fed7aa;background:#fff7eb;">' +
+          '<div style="font-size:10px;text-transform:uppercase;color:#5c4b41;">Оплата / Расход</div>' +
+          '<div style="font-size:14px;font-weight:800;color:#c2410c;white-space:nowrap;">' + formatMoney(sumOut) + "</div>" +
+        "</div>" +
+        '<div style="flex:1;min-width:160px;padding:7px 11px;border-radius:8px;border:1px solid #e2d9ce;background:#faf7f3;">' +
+          '<div style="font-size:10px;text-transform:uppercase;color:#5c4b41;">Баланс (Итог)</div>' +
+          '<div style="font-size:14px;font-weight:800;color:#2d1e17;white-space:nowrap;">' + (bal < 0 ? "−" : "") + formatMoney(Math.abs(bal)) + "</div>" +
+        "</div>" +
+        '<div style="flex:1;min-width:160px;padding:7px 11px;border-radius:8px;border:1px solid #e2d9ce;background:#faf7f3;">' +
+          '<div style="font-size:10px;text-transform:uppercase;color:#5c4b41;">Записей / Коробок</div>' +
+          '<div style="font-size:14px;font-weight:800;color:#2d1e17;white-space:nowrap;">' + list.length + " зап. / " + formatPlain(sumBoxes) + " кор.</div>" +
+        "</div>" +
+      "</div>" +
+      '<table style="width:100%;border-collapse:collapse;font-size:11.5px;">' +
+        '<thead style="display:table-header-group;">' +
+          '<tr style="background:#1b5e20;color:#ffffff;">' +
+            '<th style="padding:6px 7px;text-align:left;white-space:nowrap;">Дата и время</th>' +
+            '<th style="padding:6px 7px;text-align:left;">Поставщик</th>' +
+            '<th style="padding:6px 7px;text-align:left;">Название</th>' +
+            '<th style="padding:6px 7px;text-align:right;white-space:nowrap;">Кор.</th>' +
+            '<th style="padding:6px 7px;text-align:right;white-space:nowrap;">Шт/кор</th>' +
+            '<th style="padding:6px 7px;text-align:right;white-space:nowrap;">Цена</th>' +
+            '<th style="padding:6px 7px;text-align:right;white-space:nowrap;">Приход</th>' +
+            '<th style="padding:6px 7px;text-align:right;white-space:nowrap;">Расход</th>' +
+            '<th style="padding:6px 7px;text-align:left;">Комментарий</th>' +
+          "</tr>" +
+        "</thead>" +
+        "<tbody>" + rowsHtml + "</tbody>" +
+        "<tfoot>" +
+          '<tr style="background:#f3efe6;font-weight:800;border-top:2px solid #1b5e20;page-break-inside:avoid;break-inside:avoid;">' +
+            '<td colspan="3" style="padding:7px;">ИТОГО (' + list.length + " зап.)</td>" +
+            '<td style="padding:7px;text-align:right;white-space:nowrap;">' + formatPlain(sumBoxes) + " кор.</td>" +
+            '<td colspan="2" style="padding:7px;"></td>' +
+            '<td style="padding:7px;text-align:right;white-space:nowrap;color:#1b5e20;">' + formatMoney(sumIn) + "</td>" +
+            '<td style="padding:7px;text-align:right;white-space:nowrap;color:#c2410c;">' + formatMoney(sumOut) + "</td>" +
+            '<td style="padding:7px;text-align:right;white-space:nowrap;">Баланс: ' + (bal < 0 ? "−" : "") + formatMoney(Math.abs(bal)) + "</td>" +
+          "</tr>" +
+        "</tfoot>" +
+      "</table>";
+
+    return root;
+  }
+
+  function shareWarehousePdfToWhatsApp() {
+    var list = getFilteredSortedEntries();
+    if (!list.length) {
+      alert("Нет записей для формирования PDF по текущим фильтрам.");
+      return;
+    }
+    if (typeof window.html2pdf !== "function") {
+      alert("Модуль генерации PDF ещё загружается или недоступен офлайн. Попробуйте обычную кнопку «PDF».");
+      return;
+    }
+
+    var period = resolveReportPeriodDates(list);
+    var origLabel = whShareWhatsappPdfBtn ? whShareWhatsappPdfBtn.textContent : "";
+    if (whShareWhatsappPdfBtn) {
+      whShareWhatsappPdfBtn.disabled = true;
+      whShareWhatsappPdfBtn.textContent = "Готовлю PDF...";
+    }
+
+    var hostWrap = document.createElement("div");
+    hostWrap.style.cssText =
+      "position:fixed;left:-12000px;top:0;width:1020px;background:#ffffff;z-index:-1;pointer-events:none;";
+    var reportEl = buildWhatsappPdfNode(list, period);
+    hostWrap.appendChild(reportEl);
+    document.body.appendChild(hostWrap);
+
+    var opt = {
+      margin: [8, 8, 8, 8],
+      filename: period.fileName,
+      image: { type: "jpeg", quality: 0.96 },
+      html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false },
+      jsPDF: { unit: "mm", format: "a4", orientation: "landscape" },
+      pagebreak: { mode: ["avoid-all", "css", "legacy"] }
+    };
+
+    function restoreBtn() {
+      if (hostWrap && hostWrap.parentNode) {
+        hostWrap.parentNode.removeChild(hostWrap);
+      }
+      if (whShareWhatsappPdfBtn) {
+        whShareWhatsappPdfBtn.disabled = false;
+        whShareWhatsappPdfBtn.textContent = origLabel || "Отправить в WhatsApp (PDF)";
+      }
+    }
+
+    window.html2pdf()
+      .set(opt)
+      .from(reportEl)
+      .outputPdf("blob")
+      .then(function (pdfBlob) {
+        restoreBtn();
+
+        var pdfFile = null;
+        try {
+          pdfFile = new File([pdfBlob], period.fileName, { type: "application/pdf" });
+        } catch (e) {
+          pdfFile = null;
+        }
+
+        var canNativeShare = !!(
+          pdfFile &&
+          navigator.share &&
+          navigator.canShare &&
+          navigator.canShare({ files: [pdfFile] })
+        );
+
+        if (canNativeShare) {
+          return navigator
+            .share({
+              files: [pdfFile],
+              title: "Отчёт по складу — Sladosty Evropa",
+              text: "Отчёт по складу (период с " + period.fromDisplay + " по " + period.toDisplay + ")"
+            })
+            .catch(function (err) {
+              if (err && err.name === "AbortError") return;
+              downloadPdfBlob(pdfBlob, period.fileName);
+            });
+        }
+
+        // Фоллбэк для ПК / браузеров без Web Share с файлами: скачиваем PDF и предлагаем открыть WhatsApp Web
+        downloadPdfBlob(pdfBlob, period.fileName);
+        if (confirm("PDF-файл «" + period.fileName + "» скачан.\n\nОткрыть WhatsApp Web, чтобы прикрепить и отправить его?")) {
+          window.open("https://web.whatsapp.com/", "_blank");
+        }
+      })
+      .catch(function () {
+        restoreBtn();
+        alert("Не удалось сформировать PDF. Попробуйте кнопку «PDF» для печати.");
+      });
+  }
+
+  if (whShareWhatsappPdfBtn) {
+    whShareWhatsappPdfBtn.addEventListener("click", shareWarehousePdfToWhatsApp);
+  }
 
   // ==================== БЫСТРАЯ СМЕНА ЦЕНЫ ПРЯМО В ЯЧЕЙКЕ ТАБЛИЦЫ ====================
   function closeInlinePricePopover() {

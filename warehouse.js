@@ -3747,21 +3747,39 @@
 
     var hostWrap = document.createElement("div");
     hostWrap.style.cssText =
-      "position:fixed;left:-12000px;top:0;width:1020px;background:#ffffff;z-index:-1;pointer-events:none;";
+      "position:fixed;left:0;top:0;width:1020px;background:#ffffff;z-index:99990;pointer-events:none;";
     var reportEl = buildWhatsappPdfNode(list, period);
     hostWrap.appendChild(reportEl);
     document.body.appendChild(hostWrap);
+
+    var maskEl = document.createElement("div");
+    maskEl.style.cssText =
+      "position:fixed;inset:0;background:rgba(255,255,255,0.92);z-index:99999;display:flex;align-items:center;justify-content:center;" +
+      "font-size:16px;font-weight:700;color:#1b5e20;";
+    maskEl.textContent = "Готовлю PDF-отчёт (" + list.length + " зап.)...";
+    document.body.appendChild(maskEl);
 
     var opt = {
       margin: [8, 8, 8, 8],
       filename: period.fileName,
       image: { type: "jpeg", quality: 0.96 },
-      html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false },
+      html2canvas: {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: "#ffffff",
+        logging: false,
+        scrollX: 0,
+        scrollY: 0,
+        windowWidth: 1020
+      },
       jsPDF: { unit: "mm", format: "a4", orientation: "landscape" },
       pagebreak: { mode: ["avoid-all", "css", "legacy"] }
     };
 
     function restoreBtn() {
+      if (maskEl && maskEl.parentNode) {
+        maskEl.parentNode.removeChild(maskEl);
+      }
       if (hostWrap && hostWrap.parentNode) {
         hostWrap.parentNode.removeChild(hostWrap);
       }

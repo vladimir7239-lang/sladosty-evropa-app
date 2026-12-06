@@ -3067,6 +3067,37 @@ html, body {
   cursor: wait;
 }
 
+.wh-pdf-photo-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.wh-pdf-photo-toggle input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--brand-green-dark);
+  cursor: pointer;
+}
+
+.wh-pdf-photo-toggle:has(input:checked) {
+  background: #f0faf2;
+  border-color: #b7e4c0;
+  color: var(--brand-green-dark);
+}
+
 .wh-price-cell {
   cursor: pointer;
   border-radius: 6px;

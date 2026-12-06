@@ -123,6 +123,7 @@
   var whExportXlsxBtn = document.getElementById("whExportXlsxBtn");
   var whExportPdfBtn = document.getElementById("whExportPdfBtn");
   var whShareWhatsappPdfBtn = document.getElementById("whShareWhatsappPdfBtn");
+  var whPdfWithPhotosToggle = document.getElementById("whPdfWithPhotosToggle");
   var refreshCloudBtn = document.getElementById("refreshCloudBtn");
   var whInlinePricePopover = document.getElementById("whInlinePricePopover");
   var whPricePopTitle = document.getElementById("whPricePopTitle");
@@ -3489,6 +3490,7 @@
       return;
     }
 
+    var includePhotos = !whPdfWithPhotosToggle || whPdfWithPhotosToggle.checked;
     var filterText = getActiveFiltersSummary();
     var sumIn = 0;
     var sumOut = 0;
@@ -3500,6 +3502,11 @@
       var isOut = it.type === "out";
       var tStr = formatEntryTime(it.createdAt);
       var dateLabel = formatDisplayDate(it.date) + (tStr ? " " + tStr : "");
+      var prod = !isOut ? findProductByName(it.name) : null;
+      var pUrl = includePhotos && prod && prod.photoUrl ? prod.photoUrl : "";
+      var thumbHtml = pUrl
+        ? '<img src="' + escapeHtml(pUrl) + '" crossorigin="anonymous" style="width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid #dfd6ca;flex-shrink:0;" alt="">'
+        : "";
       if (isOut) {
         sumOut += parseNum(it.expense);
       } else {
@@ -3510,7 +3517,7 @@
         '<tr class="' + (isOut ? "row-out" : "row-in") + '">' +
           '<td style="white-space:nowrap;">' + escapeHtml(dateLabel) + "</td>" +
           "<td>" + escapeHtml(it.supplier || "—") + "</td>" +
-          "<td><strong>" + escapeHtml(it.name || "") + "</strong>" + (isOut ? ' <span class="sub">(Расход)</span>' : "") + "</td>" +
+          '<td><div style="display:flex;align-items:center;gap:8px;">' + thumbHtml + "<span><strong>" + escapeHtml(it.name || "") + "</strong>" + (isOut ? ' <span class="sub">(Расход)</span>' : "") + "</span></div></td>" +
           '<td class="num">' + (isOut ? "—" : formatPlain(it.boxes)) + "</td>" +
           '<td class="num">' + (isOut ? "—" : formatPlain(it.perBox)) + "</td>" +
           '<td class="num">' + (isOut ? "—" : formatPlain(it.price) + " ₸") + "</td>" +
@@ -3627,13 +3634,98 @@
     }, 1500);
   }
 
-  function buildWhatsappPdfNode(list, period) {
+  // Предзагрузка и квадратная обрезка (object-fit: cover) фото товаров для PDF с crossOrigin="anonymous"
+  function preloadOneThumbForPdf(url) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (!done) {
+          done = true;
+          resolve({ url: url, src: "" });
+        }
+      }, 5000);
+
+      var img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = function () {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try {
+          var size = 88; // 2x retina для 44x44px
+          var sw = img.naturalWidth || img.width;
+          var sh = img.naturalHeight || img.height;
+          var minSide = Math.min(sw, sh);
+          var sx = Math.floor((sw - minSide) / 2);
+          var sy = Math.floor((sh - minSide) / 2);
+          var canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          var ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, size, size);
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          resolve({ url: url, src: canvas.toDataURL("image/jpeg", 0.84) });
+        } catch (err) {
+          resolve({ url: url, src: url });
+        }
+      };
+      img.onerror = function () {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve({ url: url, src: "" });
+      };
+      img.src = url;
+    });
+  }
+
+  function preloadPdfThumbnails(list) {
+    var uniqueUrls = [];
+    var seen = {};
+    for (var i = 0; i < (list || []).length; i++) {
+      var it = list[i];
+      if (!it || it.type === "out") continue;
+      var prod = findProductByName(it.name);
+      var url = prod && prod.photoUrl ? String(prod.photoUrl).trim() : "";
+      if (url && !seen[url]) {
+        seen[url] = true;
+        uniqueUrls.push(url);
+      }
+    }
+    if (!uniqueUrls.length) return Promise.resolve({});
+
+    return Promise.all(uniqueUrls.map(preloadOneThumbForPdf)).then(function (results) {
+      var map = {};
+      for (var r = 0; r < results.length; r++) {
+        if (results[r] && results[r].src) {
+          map[results[r].url] = results[r].src;
+        }
+      }
+      return map;
+    });
+  }
+
+  function buildWhatsappPdfNode(list, period, includePhotos, thumbMap) {
     var filterText = getActiveFiltersSummary();
     var sumIn = 0;
     var sumOut = 0;
     var sumBoxes = 0;
-    var rowsHtml = "";
+    var hasAnyPhoto = false;
 
+    if (includePhotos && thumbMap) {
+      for (var k = 0; k < list.length; k++) {
+        if (list[k].type !== "out") {
+          var kp = findProductByName(list[k].name);
+          if (kp && kp.photoUrl && thumbMap[kp.photoUrl]) {
+            hasAnyPhoto = true;
+            break;
+          }
+        }
+      }
+    }
+
+    var rowsHtml = "";
     for (var i = 0; i < list.length; i++) {
       var it = list[i];
       var isOut = it.type === "out";
@@ -3648,22 +3740,37 @@
       }
       var rowBg = isOut ? "#fff7eb" : isNoPrice ? "#fee2e2" : "#f3fbf5";
       var priceColor = isNoPrice ? "#b91c1c" : "#2d1e17";
+
+      var photoCellHtml = "";
+      if (hasAnyPhoto) {
+        var pObj = !isOut ? findProductByName(it.name) : null;
+        var resolvedSrc = pObj && pObj.photoUrl && thumbMap ? (thumbMap[pObj.photoUrl] || "") : "";
+        photoCellHtml =
+          '<td style="padding:5px 6px;border-bottom:1px solid #e5ddd2;width:52px;text-align:center;vertical-align:middle;">' +
+            (resolvedSrc
+              ? '<img src="' + escapeHtml(resolvedSrc) + '" crossorigin="anonymous" width="44" height="44" style="width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid #dfd6ca;display:block;margin:0 auto;" alt="">'
+              : '<span style="color:#c4b7aa;">—</span>') +
+          "</td>";
+      }
+
       rowsHtml +=
         '<tr style="background:' + rowBg + ';page-break-inside:avoid;break-inside:avoid;">' +
-          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;white-space:nowrap;">' + escapeHtml(dateLabel) + "</td>" +
-          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;">' + escapeHtml(it.supplier || "—") + "</td>" +
-          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;"><strong>' + escapeHtml(it.name || "") + "</strong>" + (isOut ? ' <span style="color:#8c7668;font-size:10px;">(Расход)</span>' : "") + "</td>" +
-          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;text-align:right;white-space:nowrap;">' + (isOut ? "—" : formatPlain(it.boxes)) + "</td>" +
-          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;text-align:right;white-space:nowrap;">' + (isOut ? "—" : formatPlain(it.perBox)) + "</td>" +
-          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;text-align:right;white-space:nowrap;color:' + priceColor + ';font-weight:700;">' + (isOut ? "—" : formatPlain(it.price) + " ₸") + "</td>" +
-          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;text-align:right;white-space:nowrap;color:#1b5e20;font-weight:700;">' + (isOut ? "—" : formatMoney(it.total)) + "</td>" +
-          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;text-align:right;white-space:nowrap;color:#c2410c;font-weight:700;">' + (isOut ? formatMoney(it.expense) : "—") + "</td>" +
-          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;">' + escapeHtml(it.comment || "") + "</td>" +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;white-space:nowrap;vertical-align:middle;">' + escapeHtml(dateLabel) + "</td>" +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;vertical-align:middle;">' + escapeHtml(it.supplier || "—") + "</td>" +
+          photoCellHtml +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;vertical-align:middle;"><strong>' + escapeHtml(it.name || "") + "</strong>" + (isOut ? ' <span style="color:#8c7668;font-size:10px;">(Расход)</span>' : "") + "</td>" +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;text-align:right;white-space:nowrap;vertical-align:middle;">' + (isOut ? "—" : formatPlain(it.boxes)) + "</td>" +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;text-align:right;white-space:nowrap;vertical-align:middle;">' + (isOut ? "—" : formatPlain(it.perBox)) + "</td>" +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;text-align:right;white-space:nowrap;color:' + priceColor + ';font-weight:700;vertical-align:middle;">' + (isOut ? "—" : formatPlain(it.price) + " ₸") + "</td>" +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;text-align:right;white-space:nowrap;color:#1b5e20;font-weight:700;vertical-align:middle;">' + (isOut ? "—" : formatMoney(it.total)) + "</td>" +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;text-align:right;white-space:nowrap;color:#c2410c;font-weight:700;vertical-align:middle;">' + (isOut ? formatMoney(it.expense) : "—") + "</td>" +
+          '<td style="padding:6px 7px;border-bottom:1px solid #e5ddd2;vertical-align:middle;">' + escapeHtml(it.comment || "") + "</td>" +
         "</tr>";
     }
 
     var bal = Math.round(sumIn - sumOut);
     var nowDate = formatDisplayDate(toIsoDate(new Date())) + " " + formatEntryTime(Date.now());
+    var leftColspan = hasAnyPhoto ? 4 : 3;
 
     var root = document.createElement("div");
     root.style.cssText =
@@ -3702,6 +3809,7 @@
           '<tr style="background:#1b5e20;color:#ffffff;">' +
             '<th style="padding:6px 7px;text-align:left;white-space:nowrap;">Дата и время</th>' +
             '<th style="padding:6px 7px;text-align:left;">Поставщик</th>' +
+            (hasAnyPhoto ? '<th style="padding:6px 7px;text-align:center;white-space:nowrap;">Фото</th>' : "") +
             '<th style="padding:6px 7px;text-align:left;">Название</th>' +
             '<th style="padding:6px 7px;text-align:right;white-space:nowrap;">Кор.</th>' +
             '<th style="padding:6px 7px;text-align:right;white-space:nowrap;">Шт/кор</th>' +
@@ -3714,7 +3822,7 @@
         "<tbody>" + rowsHtml + "</tbody>" +
         "<tfoot>" +
           '<tr style="background:#f3efe6;font-weight:800;border-top:2px solid #1b5e20;page-break-inside:avoid;break-inside:avoid;">' +
-            '<td colspan="3" style="padding:7px;">ИТОГО (' + list.length + " зап.)</td>" +
+            '<td colspan="' + leftColspan + '" style="padding:7px;">ИТОГО (' + list.length + " зап.)</td>" +
             '<td style="padding:7px;text-align:right;white-space:nowrap;">' + formatPlain(sumBoxes) + " кор.</td>" +
             '<td colspan="2" style="padding:7px;"></td>' +
             '<td style="padding:7px;text-align:right;white-space:nowrap;color:#1b5e20;">' + formatMoney(sumIn) + "</td>" +
@@ -3738,6 +3846,7 @@
       return;
     }
 
+    var includePhotos = !whPdfWithPhotosToggle || whPdfWithPhotosToggle.checked;
     var period = resolveReportPeriodDates(list);
     var origLabel = whShareWhatsappPdfBtn ? whShareWhatsappPdfBtn.textContent : "";
     if (whShareWhatsappPdfBtn) {
@@ -3745,13 +3854,13 @@
       whShareWhatsappPdfBtn.textContent = "Готовлю PDF...";
     }
 
-    var reportEl = buildWhatsappPdfNode(list, period);
-
     var maskEl = document.createElement("div");
     maskEl.style.cssText =
       "position:fixed;inset:0;background:rgba(255,255,255,0.92);z-index:99999;display:flex;align-items:center;justify-content:center;" +
       "font-size:16px;font-weight:700;color:#1b5e20;";
-    maskEl.textContent = "Готовлю PDF-отчёт (" + list.length + " зап.)...";
+    maskEl.textContent = includePhotos
+      ? "Загружаю фото товаров для PDF..."
+      : "Готовлю PDF-отчёт (" + list.length + " зап.)...";
     document.body.appendChild(maskEl);
 
     var opt = {
@@ -3780,10 +3889,19 @@
       }
     }
 
-    window.html2pdf()
-      .set(opt)
-      .from(reportEl)
-      .outputPdf("blob")
+    var preloadPromise = includePhotos ? preloadPdfThumbnails(list) : Promise.resolve({});
+
+    preloadPromise
+      .then(function (thumbMap) {
+        if (maskEl) {
+          maskEl.textContent = "Формирую PDF-отчёт (" + list.length + " зап.)...";
+        }
+        var reportEl = buildWhatsappPdfNode(list, period, includePhotos, thumbMap);
+        return window.html2pdf()
+          .set(opt)
+          .from(reportEl)
+          .outputPdf("blob");
+      })
       .then(function (pdfBlob) {
         restoreBtn();
 

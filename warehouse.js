@@ -626,12 +626,128 @@
       });
   }
 
+  // ==================== УМНЫЙ ПОИСК (КИРИЛЛИЦА <-> ЛАТИНИЦА + РАСКЛАДКА, ES5) ====================
+  var CYR_TO_LAT_MAP = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e",
+    "ж": "zh", "з": "z", "и": "i", "й": "i", "к": "k", "л": "l", "м": "m",
+    "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
+    "ф": "f", "х": "h", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sch",
+    "ъ": "", "ы": "i", "ь": "", "э": "e", "ю": "yu", "я": "ya"
+  };
+
+  var EN_LAYOUT_CHARS = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`";
+  var RU_LAYOUT_CHARS = "йцукенгшщзхъфывапролджэячсмитьбюё";
+
+  function swapKeyboardLayout(str) {
+    var s = String(str || "").toLowerCase();
+    var out = "";
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      var idxEn = EN_LAYOUT_CHARS.indexOf(ch);
+      if (idxEn !== -1) {
+        out += RU_LAYOUT_CHARS.charAt(idxEn);
+        continue;
+      }
+      var idxRu = RU_LAYOUT_CHARS.indexOf(ch);
+      if (idxRu !== -1) {
+        out += EN_LAYOUT_CHARS.charAt(idxRu);
+        continue;
+      }
+      out += ch;
+    }
+    return out;
+  }
+
+  function normalizeSearchKey(str) {
+    var s = String(str || "").toLowerCase();
+    var lat = "";
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (Object.prototype.hasOwnProperty.call(CYR_TO_LAT_MAP, ch)) {
+        lat += CYR_TO_LAT_MAP[ch];
+      } else {
+        lat += ch;
+      }
+    }
+    // Унификация частых английских сочетаний
+    lat = lat
+      .replace(/ph/g, "f")
+      .replace(/qu/g, "kv")
+      .replace(/ck/g, "k")
+      .replace(/x/g, "ks")
+      .replace(/c(?=[eiy])/g, "s")
+      .replace(/c/g, "k")
+      .replace(/w/g, "v")
+      .replace(/oo/g, "u")
+      .replace(/ee/g, "i")
+      .replace(/ea/g, "i")
+      .replace(/ou/g, "au")
+      .replace(/y/g, "i")
+      // Убираем повторяющиеся подряд согласные (ll -> l, ss -> s, ff -> f, tt -> t, nn -> n и т.д.)
+      .replace(/([bcdfghjklmnpqrstvwxz])\1+/g, "$1")
+      .replace(/[^a-z0-9\s]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    return lat;
+  }
+
+  function matchesSmartSearch(haystack, query) {
+    var qRaw = String(query || "").trim().toLowerCase();
+    if (!qRaw) return true;
+    var hRaw = String(haystack || "").toLowerCase();
+    if (hRaw.indexOf(qRaw) !== -1) return true;
+
+    var hKey = normalizeSearchKey(hRaw);
+    var qKey = normalizeSearchKey(qRaw);
+    if (qKey && hKey.indexOf(qKey) !== -1) return true;
+
+    // Проверка исправленной раскладки клавиатуры (EN <-> RU)
+    var qSwap = swapKeyboardLayout(qRaw);
+    if (qSwap && hRaw.indexOf(qSwap) !== -1) return true;
+    var qSwapKey = normalizeSearchKey(qSwap);
+    if (qSwapKey && hKey.indexOf(qSwapKey) !== -1) return true;
+
+    // Многословный поиск (все слова запроса встречаются в любом порядке)
+    var tokens = qRaw.split(/\s+/);
+    if (tokens.length > 1) {
+      var allMatch = true;
+      for (var t = 0; t < tokens.length; t++) {
+        var tk = tokens[t];
+        if (!tk) continue;
+        var tkKey = normalizeSearchKey(tk);
+        var tkSwap = swapKeyboardLayout(tk);
+        var tkSwapKey = normalizeSearchKey(tkSwap);
+        var ok =
+          hRaw.indexOf(tk) !== -1 ||
+          (tkKey && hKey.indexOf(tkKey) !== -1) ||
+          (tkSwap && hRaw.indexOf(tkSwap) !== -1) ||
+          (tkSwapKey && hKey.indexOf(tkSwapKey) !== -1);
+        if (!ok) {
+          allMatch = false;
+          break;
+        }
+      }
+      if (allMatch) return true;
+    }
+
+    return false;
+  }
+
   function findProductByName(name) {
     var q = String(name || "").trim().toLowerCase();
     if (!q) return null;
     for (var i = 0; i < products.length; i++) {
       if (String(products[i].name || "").trim().toLowerCase() === q) {
         return products[i];
+      }
+    }
+    // Фонетическое совпадение (например «киндер буэно 43 г» == «Kinder Bueno 43 г»)
+    var qKey = normalizeSearchKey(q);
+    if (qKey && qKey.length >= 3) {
+      for (var j = 0; j < products.length; j++) {
+        if (normalizeSearchKey(products[j].name) === qKey) {
+          return products[j];
+        }
       }
     }
     return null;
@@ -991,15 +1107,16 @@
     updateProductHints();
   }
 
-  // Автоподсказки товаров (по названию или штрихкоду товара/коробки)
+  // Автоподсказки товаров (по названию с транслитом/раскладкой или штрихкоду товара/коробки)
   function renderSuggestions() {
-    var q = String(whNameInput.value || "").trim().toLowerCase();
+    var q = String(whNameInput.value || "").trim();
+    var qLow = q.toLowerCase();
     var matches = [];
     for (var i = 0; i < products.length; i++) {
       var p = products[i];
-      var matchName = !q || p.name.toLowerCase().indexOf(q) !== -1;
-      var matchItemBc = q && p.barcodeItem && p.barcodeItem.toLowerCase().indexOf(q) !== -1;
-      var matchBoxBc = q && p.barcodeBox && p.barcodeBox.toLowerCase().indexOf(q) !== -1;
+      var matchName = !q || matchesSmartSearch(p.name, q);
+      var matchItemBc = qLow && p.barcodeItem && p.barcodeItem.toLowerCase().indexOf(qLow) !== -1;
+      var matchBoxBc = qLow && p.barcodeBox && p.barcodeBox.toLowerCase().indexOf(qLow) !== -1;
       if (matchName || matchItemBc || matchBoxBc) {
         matches.push(p);
       }
@@ -1566,8 +1683,8 @@
           formatDisplayDate(item.date),
           linkedProd ? linkedProd.barcodeItem : "",
           linkedProd ? linkedProd.barcodeBox : ""
-        ].join(" ").toLowerCase();
-        if (hay.indexOf(q) === -1) return false;
+        ].join(" ");
+        if (!matchesSmartSearch(hay, q)) return false;
       }
       return true;
     });
@@ -1914,8 +2031,8 @@
     for (var i = 0; i < products.length; i++) {
       var p = products[i];
       if (q) {
-        var pHay = [p.name, p.barcodeItem || "", p.barcodeBox || ""].join(" ").toLowerCase();
-        if (pHay.indexOf(q) === -1) continue;
+        var pHay = [p.name, p.barcodeItem || "", p.barcodeBox || ""].join(" ");
+        if (!matchesSmartSearch(pHay, q)) continue;
       }
       shown++;
       if (editingProdIdx === i) {
@@ -2935,8 +3052,18 @@
       return;
     }
 
-    // Автоматически запускаем фоновый подбор, если в черновике есть бренд/текст И цифра веса (напр. «Киндер дед мороз 110 гр»)
+    // Автоматически запускаем фоновый подбор, если в черновике есть бренд/текст И цифра веса (напр. «Киндер дед мороз 110 гр»),
+    // и при этом в своей базе ещё нет похожего товара по транслиту/раскладке
     if (txt.length >= 6 && /\d/.test(txt)) {
+      var hasLocalSimilar = false;
+      for (var si = 0; si < products.length; si++) {
+        if (matchesSmartSearch(products[si].name, txt)) {
+          hasLocalSimilar = true;
+          break;
+        }
+      }
+      if (hasLocalSimilar) return;
+
       draftLookupTimer = setTimeout(function () {
         var latest = String(whNameInput.value || "").trim();
         if (latest === txt && !findProductByName(latest)) {
@@ -3314,8 +3441,8 @@
           formatDisplayDate(item.date),
           linkedProd ? linkedProd.barcodeItem : "",
           linkedProd ? linkedProd.barcodeBox : ""
-        ].join(" ").toLowerCase();
-        if (hay.indexOf(q) === -1) return false;
+        ].join(" ");
+        if (!matchesSmartSearch(hay, q)) return false;
       }
       return true;
     });

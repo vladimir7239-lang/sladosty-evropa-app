@@ -160,6 +160,7 @@
   var whAiLookupBtn = document.getElementById("whAiLookupBtn");
   var whAiSuggestBar = document.getElementById("whAiSuggestBar");
   var whAiSuggestTitle = document.getElementById("whAiSuggestTitle");
+  var whAiDupWarn = document.getElementById("whAiDupWarn");
   var whAiSuggestChips = document.getElementById("whAiSuggestChips");
   var whAiSuggestCloseBtn = document.getElementById("whAiSuggestCloseBtn");
   var whPhotoThumbBox = document.getElementById("whPhotoThumbBox");
@@ -181,6 +182,7 @@
   var whBoxesSelect = document.getElementById("whBoxesSelect");
   var whBoxesInput = document.getElementById("whBoxesInput");
   var whPerBoxInput = document.getElementById("whPerBoxInput");
+  var whPerBoxUserEdited = false;
   var whHintPerBox = document.getElementById("whHintPerBox");
   var whPerBoxHistorySelect = document.getElementById("whPerBoxHistorySelect");
   var whPriceInput = document.getElementById("whPriceInput");
@@ -753,6 +755,172 @@
     return null;
   }
 
+  // Извлечение нормализованных токенов веса/объёма (например: «110г», «110 гр», «110 g» -> «110g», «0.5 кг» -> «500g»)
+  function extractWeightTokens(str) {
+    var s = String(str || "").toLowerCase().replace(/,/g, ".");
+    var out = [];
+    var seen = {};
+    var re = /(\d+(?:\.\d+)?)\s*(кг|kg|гр|г|gr|g|мл|ml|л|l)(?![a-zа-яё])/gi;
+    var m;
+    while ((m = re.exec(s)) !== null) {
+      var val = parseFloat(m[1]);
+      var unit = m[2].toLowerCase();
+      if (!isFinite(val) || val <= 0) continue;
+      var norm = "";
+      if (unit === "кг" || unit === "kg") {
+        norm = String(Math.round(val * 1000)) + "g";
+      } else if (unit === "гр" || unit === "г" || unit === "gr" || unit === "g") {
+        norm = String(Math.round(val)) + "g";
+      } else if (unit === "л" || unit === "l") {
+        norm = String(Math.round(val * 1000)) + "ml";
+      } else if (unit === "мл" || unit === "ml") {
+        norm = String(Math.round(val)) + "ml";
+      }
+      if (norm && !seen[norm]) {
+        seen[norm] = true;
+        out.push(norm);
+      }
+    }
+    return out;
+  }
+
+  function extractCompareWords(str) {
+    var cleaned = String(str || "")
+      .toLowerCase()
+      .replace(/,/g, ".")
+      .replace(/\d+(?:\.\d+)?\s*(кг|kg|гр|г|gr|g|мл|ml|л|l)(?![a-zа-яё])/gi, " ");
+    var key = normalizeSearchKey(cleaned);
+    if (!key) return [];
+    var parts = key.split(" ");
+    var stop = { gr: 1, g: 1, kg: 1, ml: 1, l: 1, sht: 1, pcs: 1, up: 1, kor: 1, v: 1, s: 1, i: 1, po: 1, na: 1 };
+    var out = [];
+    var seen = {};
+    for (var i = 0; i < parts.length; i++) {
+      var w = parts[i];
+      if (!w || w.length < 2 || stop[w]) continue;
+      if (/^\d+$/.test(w) && w.length < 2) continue;
+      if (!seen[w]) {
+        seen[w] = true;
+        out.push(w);
+      }
+    }
+    return out;
+  }
+
+  function wordsAreSimilar(a, b) {
+    if (a === b) return true;
+    var minLen = Math.min(a.length, b.length);
+    if (minLen >= 4) {
+      if (a.indexOf(b) === 0 || b.indexOf(a) === 0) return true;
+    }
+    return false;
+  }
+
+  // Поиск похожих товаров в локальном каталоге с учётом транслита, пробелов/знаков и граммовки
+  function findSimilarProductsInCatalog(text) {
+    var raw = String(text || "").trim();
+    if (raw.length < 3 || !products.length) return [];
+
+    var qKey = normalizeSearchKey(raw);
+    var qWords = extractCompareWords(raw);
+    var qWeights = extractWeightTokens(raw);
+    if (!qKey && !qWords.length) return [];
+
+    var scored = [];
+    for (var i = 0; i < products.length; i++) {
+      var prod = products[i];
+      var pName = String(prod.name || "").trim();
+      if (!pName) continue;
+
+      var pKey = normalizeSearchKey(pName);
+      var pWords = extractCompareWords(pName);
+      var pWeights = extractWeightTokens(pName);
+
+      var score = 0;
+      if (qKey && pKey && qKey === pKey) {
+        score = 100;
+      } else {
+        if (qKey && pKey && qKey.length >= 4 && pKey.length >= 4) {
+          if (pKey.indexOf(qKey) !== -1 || qKey.indexOf(pKey) !== -1) {
+            score = Math.max(score, 75);
+          }
+        }
+
+        var matched = 0;
+        var firstWordMatched = false;
+        for (var qw = 0; qw < qWords.length; qw++) {
+          for (var pw = 0; pw < pWords.length; pw++) {
+            if (wordsAreSimilar(qWords[qw], pWords[pw])) {
+              matched++;
+              if (qw === 0 && pw === 0) firstWordMatched = true;
+              break;
+            }
+          }
+        }
+
+        if (matched > 0) {
+          var minCount = Math.min(qWords.length, pWords.length);
+          var maxCount = Math.max(qWords.length, pWords.length);
+          var ratioMin = minCount > 0 ? matched / minCount : 0;
+          var ratioMax = maxCount > 0 ? matched / maxCount : 0;
+
+          if (matched >= 2) {
+            score = Math.max(score, Math.round(45 + ratioMin * 30 + ratioMax * 15));
+          } else if (matched === 1 && firstWordMatched && qWords[0].length >= 4 && ratioMin >= 0.5) {
+            score = Math.max(score, 42);
+          }
+        }
+
+        // Учитываем совпадение или конфликт веса/граммовки (110г == 110 гр)
+        if (score > 0 && qWeights.length && pWeights.length) {
+          var weightMatch = false;
+          for (var wi = 0; wi < qWeights.length; wi++) {
+            for (var wj = 0; wj < pWeights.length; wj++) {
+              if (qWeights[wi] === pWeights[wj]) {
+                weightMatch = true;
+                break;
+              }
+            }
+            if (weightMatch) break;
+          }
+          if (weightMatch) {
+            score += 22;
+          } else {
+            score -= 22;
+          }
+        }
+      }
+
+      if (score >= 42) {
+        scored.push({ product: prod, score: score });
+      }
+    }
+
+    scored.sort(function (a, b) {
+      return b.score - a.score;
+    });
+
+    var res = [];
+    for (var r = 0; r < scored.length && res.length < 5; r++) {
+      res.push(scored[r].product);
+    }
+    return res;
+  }
+
+  function getProductStockInfo(prodName) {
+    var target = String(prodName || "").trim().toLowerCase();
+    var totalBoxes = 0;
+    var totalPieces = 0;
+    for (var i = 0; i < entries.length; i++) {
+      var e = entries[i];
+      if (e.type === "in" && String(e.name || "").trim().toLowerCase() === target) {
+        totalBoxes += parseNum(e.boxes);
+        totalPieces += parseNum(e.totalPieces);
+      }
+    }
+    return { boxes: totalBoxes, pieces: totalPieces };
+  }
+
   function cleanBarcode(val) {
     return String(val === undefined || val === null ? "" : val).replace(/\s+/g, "").trim();
   }
@@ -1066,6 +1234,7 @@
   whPerBoxHistorySelect.addEventListener("change", function () {
     if (!whPerBoxHistorySelect.value) return;
     whPerBoxInput.value = whPerBoxHistorySelect.value;
+    whPerBoxUserEdited = true;
     whPerBoxHistorySelect.value = "";
     updateLiveSum();
   });
@@ -1151,15 +1320,33 @@
     whSuggestList.classList.remove("hidden");
   }
 
-  function pickProductFromCatalog(prodName) {
+  function pickProductFromCatalog(prodName, opts) {
     var prod = findProductByName(prodName);
     whNameInput.value = prod ? prod.name : prodName;
     if (prod) {
-      whPerBoxInput.value = String(prod.perBox);
+      if (prod.perBox > 0 || !whPerBoxInput.value) {
+        whPerBoxInput.value = prod.perBox > 0 ? String(prod.perBox) : "";
+      }
+      whPerBoxUserEdited = false;
       whPriceInput.value = String(prod.price);
       if (whBarcodeItemInput) whBarcodeItemInput.value = prod.barcodeItem || "";
       if (whBarcodeBoxInput) whBarcodeBoxInput.value = prod.barcodeBox || "";
-      setFormPhotoUI(prod.photoUrl || "", "", prod.photoUrl ? "Фото загружено из базы товаров" : "");
+
+      var hasPendingNewPhoto = !!(currentPhotoBase64 || currentPhotoUrl);
+      if (prod.photoUrl) {
+        setFormPhotoUI(prod.photoUrl, "", "Фото загружено из базы товаров");
+      } else if (hasPendingNewPhoto) {
+        // У существующего товара ещё нет фото — сохраняем только что снятое фото для привязки при сохранении
+        photoCleared = false;
+        if (whPhotoStatusText) {
+          whPhotoStatusText.textContent =
+            opts && opts.preserveNewPhoto
+              ? "Новое фото сохранится и привяжется к этому товару при добавлении"
+              : "Фото будет привязано к выбранному товару";
+        }
+      } else {
+        setFormPhotoUI("", "", "");
+      }
     }
     whSuggestList.classList.add("hidden");
     clearAiSuggestions();
@@ -1231,7 +1418,10 @@
     updateLiveSum();
   });
 
-  whPerBoxInput.addEventListener("input", updateLiveSum);
+  whPerBoxInput.addEventListener("input", function () {
+    whPerBoxUserEdited = String(whPerBoxInput.value || "").trim() !== "";
+    updateLiveSum();
+  });
   whPriceInput.addEventListener("input", updateLiveSum);
 
   whDateInput.addEventListener("click", function () {
@@ -1256,6 +1446,7 @@
     whBoxesInput.value = "1";
     whBoxesSelect.value = "1";
     whPerBoxInput.value = "";
+    whPerBoxUserEdited = false;
     whPriceInput.value = "";
     whCommentInput.value = "";
     if (whBarcodeItemInput) {
@@ -2521,6 +2712,7 @@
     playScanBeep("new");
     whNameInput.value = "";
     whPerBoxInput.value = "";
+    whPerBoxUserEdited = false;
     whPriceInput.value = "";
     if (whBarcodeItemInput) whBarcodeItemInput.value = code;
     if (whBarcodeBoxInput) whBarcodeBoxInput.value = "";
@@ -2829,6 +3021,10 @@
       draftLookupTimer = null;
     }
     if (whAiSuggestBar) whAiSuggestBar.classList.add("hidden");
+    if (whAiDupWarn) {
+      whAiDupWarn.classList.add("hidden");
+      whAiDupWarn.innerHTML = "";
+    }
     if (whAiSuggestChips) whAiSuggestChips.innerHTML = "";
     if (whAiLookupBtn) whAiLookupBtn.classList.add("hidden");
   }
@@ -2836,8 +3032,60 @@
   function showAiLoading(titleText) {
     if (!whAiSuggestBar || !whAiSuggestChips) return;
     if (whAiSuggestTitle) whAiSuggestTitle.textContent = titleText || "Ищу варианты названия...";
+    if (whAiDupWarn) {
+      whAiDupWarn.classList.add("hidden");
+      whAiDupWarn.innerHTML = "";
+    }
     whAiSuggestChips.innerHTML = '<span class="wh-ai-loading">Можно вводить вручную — варианты появятся здесь...</span>';
     whAiSuggestBar.classList.remove("hidden");
+  }
+
+  function renderAiDuplicateWarning(suggestions) {
+    if (!whAiDupWarn) return;
+    var foundMap = {};
+    var matchedProds = [];
+    for (var i = 0; i < (suggestions || []).length; i++) {
+      var similar = findSimilarProductsInCatalog(suggestions[i]);
+      for (var j = 0; j < similar.length; j++) {
+        var p = similar[j];
+        var key = String(p.name || "").trim().toLowerCase();
+        if (key && !foundMap[key]) {
+          foundMap[key] = true;
+          matchedProds.push(p);
+          if (matchedProds.length >= 5) break;
+        }
+      }
+      if (matchedProds.length >= 5) break;
+    }
+
+    if (!matchedProds.length) {
+      whAiDupWarn.classList.add("hidden");
+      whAiDupWarn.innerHTML = "";
+      return;
+    }
+
+    var html =
+      '<div class="wh-ai-dup-title">⚠️ Похожий товар уже есть в базе — выберите его, чтобы не создавать дубль:</div>' +
+      '<div class="wh-ai-dup-list">';
+
+    for (var k = 0; k < matchedProds.length; k++) {
+      var prod = matchedProds[k];
+      var stock = getProductStockInfo(prod.name);
+      var metaParts = [];
+      if (prod.perBox > 0) metaParts.push(prod.perBox + " шт/кор");
+      metaParts.push(prod.price > 0 ? formatMoney(prod.price) : "без цены");
+      if (stock.pieces > 0) {
+        metaParts.push("в базе: " + formatPlain(stock.boxes) + " кор. (" + formatPlain(stock.pieces) + " шт)");
+      }
+      html +=
+        '<button type="button" class="wh-ai-dup-btn" data-wh-dup-pick="' + escapeHtml(prod.name) + '">' +
+          '<span class="wh-ai-dup-name">' + escapeHtml(prod.name) + "</span>" +
+          '<span class="wh-ai-dup-meta">' + escapeHtml(metaParts.join(" · ")) + "</span>" +
+        "</button>";
+    }
+    html += "</div>";
+    whAiDupWarn.innerHTML = html;
+    whAiDupWarn.classList.remove("hidden");
   }
 
   function renderAiChips(items, sourceTag, titleText) {
@@ -2855,10 +3103,15 @@
     }
     if (!clean.length) {
       whAiSuggestBar.classList.add("hidden");
+      if (whAiDupWarn) {
+        whAiDupWarn.classList.add("hidden");
+        whAiDupWarn.innerHTML = "";
+      }
       whAiSuggestChips.innerHTML = "";
       return;
     }
     if (whAiSuggestTitle) whAiSuggestTitle.textContent = titleText || "Нажмите, чтобы подставить название:";
+    renderAiDuplicateWarning(clean);
     var isOff = sourceTag === "OFF";
     var html = "";
     for (var j = 0; j < clean.length; j++) {
@@ -2870,6 +3123,16 @@
     }
     whAiSuggestChips.innerHTML = html;
     whAiSuggestBar.classList.remove("hidden");
+  }
+
+  if (whAiDupWarn) {
+    whAiDupWarn.addEventListener("click", function (e) {
+      var btn = e.target && e.target.closest("[data-wh-dup-pick]");
+      if (!btn) return;
+      var prodName = btn.getAttribute("data-wh-dup-pick") || "";
+      if (!prodName) return;
+      pickProductFromCatalog(prodName, { preserveNewPhoto: true });
+    });
   }
 
   if (whAiSuggestCloseBtn) {
@@ -2939,8 +3202,9 @@
   }
 
   function fetchGeminiProductLookup(payload) {
+    var emptyRes = { suggestions: [], perBox: null };
     var cfg = loadCloudConfig();
-    if (!cfg.url || !cfg.key) return Promise.resolve([]);
+    if (!cfg.url || !cfg.key) return Promise.resolve(emptyRes);
     var getToken =
       window.KASSA_AUTH && window.KASSA_AUTH.ensureValidToken
         ? window.KASSA_AUTH.ensureValidToken()
@@ -2960,14 +3224,20 @@
         });
       })
       .then(function (res) {
-        if (!res || !res.ok) return [];
+        if (!res || !res.ok) return emptyRes;
         return res.json();
       })
       .then(function (data) {
-        return data && Array.isArray(data.suggestions) ? data.suggestions : [];
+        var list = data && Array.isArray(data.suggestions) ? data.suggestions : [];
+        var pb = null;
+        if (data && data.perBox !== undefined && data.perBox !== null && data.perBox !== "") {
+          var n = parseInt(data.perBox, 10);
+          if (isFinite(n) && n > 0 && n <= 10000) pb = n;
+        }
+        return { suggestions: list, perBox: pb };
       })
       .catch(function () {
-        return [];
+        return emptyRes;
       });
   }
 
@@ -2996,9 +3266,10 @@
 
       // Open Food Facts не нашёл — фоновый запрос в Gemini Edge Function
       showAiLoading("✨ Ищу точное название через Gemini + Google...");
-      fetchGeminiProductLookup({ barcode: bc }).then(function (aiItems) {
+      fetchGeminiProductLookup({ barcode: bc }).then(function (aiRes) {
         if (myReqId !== activeLookupReqId) return;
-        if (aiItems && aiItems.length) {
+        var aiItems = aiRes && Array.isArray(aiRes.suggestions) ? aiRes.suggestions : [];
+        if (aiItems.length) {
           cache[cacheKey] = { items: aiItems, src: "AI" };
           saveLookupCache(cache);
           renderAiChips(aiItems, "AI", "Варианты по штрихкоду (нажмите для подстановки):");
@@ -3023,9 +3294,10 @@
     var myReqId = ++activeLookupReqId;
     showAiLoading("✨ Подбираю точные варианты названия (Gemini)...");
 
-    fetchGeminiProductLookup({ query: q }).then(function (aiItems) {
+    fetchGeminiProductLookup({ query: q }).then(function (aiRes) {
       if (myReqId !== activeLookupReqId) return;
-      if (aiItems && aiItems.length) {
+      var aiItems = aiRes && Array.isArray(aiRes.suggestions) ? aiRes.suggestions : [];
+      if (aiItems.length) {
         cache[cacheKey] = { items: aiItems, src: "AI" };
         saveLookupCache(cache);
         renderAiChips(aiItems, "AI", "Варианты названия (нажмите для подстановки):");
@@ -3389,18 +3661,36 @@
       : Promise.resolve("");
 
     var myReqId = ++activeLookupReqId;
-    showAiLoading("✨ Анализирую фото товара через Gemini...");
+    showAiLoading("✨ Анализирую фото коробки через Gemini...");
 
     getB64
       .then(function (b64) {
-        if (myReqId !== activeLookupReqId) return [];
-        if (!b64) return [];
+        if (myReqId !== activeLookupReqId) return { suggestions: [], perBox: null };
+        if (!b64) return { suggestions: [], perBox: null };
         return fetchGeminiProductLookup({ imageBase64: b64, imageMime: "image/jpeg" });
       })
-      .then(function (aiItems) {
+      .then(function (aiRes) {
         if (myReqId !== activeLookupReqId) return;
-        if (aiItems && aiItems.length) {
-          renderAiChips(aiItems, "AI", "Распознано по фото (нажмите для подстановки):");
+        var aiItems = aiRes && Array.isArray(aiRes.suggestions) ? aiRes.suggestions : [];
+        var detectedPerBox = aiRes && aiRes.perBox > 0 ? aiRes.perBox : null;
+
+        // Автоподстановка штук в коробке с этикетки (если поле пустое или пользователь ещё не вводил своё число)
+        var perBoxApplied = false;
+        if (detectedPerBox && (!String(whPerBoxInput.value || "").trim() || !whPerBoxUserEdited)) {
+          whPerBoxInput.value = String(detectedPerBox);
+          perBoxApplied = true;
+          updateLiveSum();
+        }
+
+        if (aiItems.length) {
+          var title = perBoxApplied
+            ? "Распознано по фото (в коробке: " + detectedPerBox + " шт. — подставлено):"
+            : detectedPerBox
+            ? "Распознано по фото (на этикетке: " + detectedPerBox + " шт/кор):"
+            : "Распознано по фото (нажмите для подстановки):";
+          renderAiChips(aiItems, "AI", title);
+        } else if (perBoxApplied) {
+          showAiLoading("На этикетке определено " + detectedPerBox + " шт/кор (подставлено). Название введите вручную.");
         } else {
           showAiLoading("Не удалось распознать название на фото — введите вручную.");
         }

@@ -2898,6 +2898,78 @@ html, body {
   font-style: italic;
 }
 
+.wh-ai-dup-warn {
+  margin-bottom: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: #fef9c3;
+  border: 1.5px solid #f59e0b;
+  color: #78350f;
+}
+
+.wh-ai-dup-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #92400e;
+  margin-bottom: 7px;
+  line-height: 1.3;
+}
+
+.wh-ai-dup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wh-ai-dup-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #fbbf24;
+  background: #ffffff;
+  color: var(--ink-primary);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.08s ease;
+}
+
+.wh-ai-dup-btn:hover {
+  background: #fffbeb;
+  border-color: #d97706;
+}
+
+.wh-ai-dup-btn:active {
+  transform: scale(0.99);
+}
+
+.wh-ai-dup-name {
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.wh-ai-dup-meta {
+  font-size: 12px;
+  font-weight: 600;
+  color: #92400e;
+  white-space: nowrap;
+}
+
+body.view-mobile .wh-ai-dup-btn {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+body.view-mobile .wh-ai-dup-meta {
+  white-space: normal;
+}
+
 /* Фото товара (форма, таблица, база товаров, лайтбокс) */
 .wh-photo-strip {
   display: flex;

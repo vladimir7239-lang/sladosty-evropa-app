@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261208_u1">
+  <link rel="stylesheet" href="styles.css?v=20261209_d1">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -1106,7 +1106,10 @@
                 </div>
                 <div class="wh-inline-field">
                   <label for="docWaybillDateInput">Накладная от:</label>
-                  <input type="date" id="docWaybillDateInput" class="ui-input" title="По умолчанию пустая — проставляется автоматически при нажатии «Накл. PDF»" style="width: 145px; height: 36px; min-height: 36px; font-size: 13.5px;">
+                  <div class="doc-wb-date-wrap">
+                    <input type="date" id="docWaybillDateInput" class="ui-input" title="По умолчанию пустая — проставляется автоматически при нажатии «Накл. PDF»" style="width: 145px; height: 36px; min-height: 36px; font-size: 13.5px;">
+                    <button type="button" id="docWaybillDateClearBtn" class="doc-wb-clear-btn" title="Убрать дату накладной">✕</button>
+                  </div>
                 </div>
                 <div class="wh-inline-field">
                   <label for="docStatusSelect">Статус:</label>
@@ -1242,7 +1245,7 @@
                     <th class="num" style="width: 112px;">Сумма (₸)</th>
                     <th style="min-width: 185px;">Статус</th>
                     <th style="min-width: 175px;">ЭСФ (15 дн.)</th>
-                    <th style="width: 235px; text-align: right;">Документы PDF / Действия</th>
+                    <th style="min-width: 285px; text-align: right;">Документы PDF / Действия</th>
                   </tr>
                 </thead>
                 <tbody id="docTableBody"></tbody>
@@ -1730,6 +1733,6 @@
   <script src="app.js?v=20261208_u1"></script>
   <script src="orders.js?v=20261208_u1"></script>
   <script src="warehouse.js?v=20261208_w1"></script>
-  <script src="documents.js?v=20261208_u1"></script>
+  <script src="documents.js?v=20261209_d1"></script>
 </body>
 </html>

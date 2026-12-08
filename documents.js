@@ -43,6 +43,7 @@
   var docNumberInput = document.getElementById("docNumberInput");
   var docInvoiceDateInput = document.getElementById("docInvoiceDateInput");
   var docWaybillDateInput = document.getElementById("docWaybillDateInput");
+  var docWaybillDateClearBtn = document.getElementById("docWaybillDateClearBtn");
   var docStatusSelect = document.getElementById("docStatusSelect");
   var docEsfSelect = document.getElementById("docEsfSelect");
   var docOcrFileInput = document.getElementById("docOcrFileInput");
@@ -542,6 +543,11 @@
   if (docCancelEditBtn) {
     docCancelEditBtn.addEventListener("click", resetDocForm);
   }
+  if (docWaybillDateClearBtn) {
+    docWaybillDateClearBtn.addEventListener("click", function () {
+      if (docWaybillDateInput) docWaybillDateInput.value = "";
+    });
+  }
 
   docForm.addEventListener("submit", function (e) {
     e.preventDefault();
@@ -738,7 +744,12 @@
           '<td style="white-space:nowrap;">' +
             "<strong>№ " + escapeHtml(d.docNumber) + "</strong>" +
             '<span class="cell-sub">Сч: ' + escapeHtml(formatDisplayDate(d.invoiceDate)) + "</span>" +
-            '<span class="cell-sub">Накл: ' + (d.waybillDate ? escapeHtml(formatDisplayDate(d.waybillDate)) : "—") + "</span>" +
+            '<span class="cell-sub">Накл: ' +
+              (d.waybillDate
+                ? escapeHtml(formatDisplayDate(d.waybillDate)) +
+                  ' <button type="button" class="doc-wb-inline-clear" data-doc-clear-wb="' + escapeHtml(d.id) + '" title="Убрать дату накладной">✕</button>'
+                : "—") +
+            "</span>" +
           "</td>" +
           "<td>" +
             "<strong>" + escapeHtml(d.buyerName) + "</strong>" +
@@ -755,6 +766,7 @@
           "</td>" +
           '<td style="text-align:right;white-space:nowrap;">' +
             '<div class="doc-pdf-btns">' +
+              '<button type="button" class="doc-pdf-btn doc-pdf-btn-all" data-doc-pdf-all="' + escapeHtml(d.id) + '" title="Скачать / отправить все документы компании (Счёт PDF + Накладная З-2 PDF)">Все док.</button>' +
               '<button type="button" class="doc-pdf-btn doc-pdf-btn-inv" data-doc-pdf-inv="' + escapeHtml(d.id) + '" title="Скачать / отправить Счёт на оплату (PDF с печатью и подписью)">Счёт PDF</button>' +
               '<button type="button" class="doc-pdf-btn doc-pdf-btn-wb" data-doc-pdf-wb="' + escapeHtml(d.id) + '" title="Скачать / отправить Накладную Форма З-2 (PDF, автоматически проставит дату накладной)">Накл. PDF</button>' +
               '<button type="button" class="row-edit-btn wh-icon-btn" data-doc-edit="' + escapeHtml(d.id) + '" title="Редактировать">✎</button>' +
@@ -821,6 +833,27 @@
   docTableBody.addEventListener("click", function (e) {
     var t = e.target;
     if (!t) return;
+
+    var clearWbId = t.getAttribute("data-doc-clear-wb");
+    if (clearWbId) {
+      var dClearWb = findDocById(clearWbId);
+      if (dClearWb) {
+        dClearWb.waybillDate = "";
+        if (editingDocId === dClearWb.id && docWaybillDateInput) {
+          docWaybillDateInput.value = "";
+        }
+        saveDocs();
+        renderDocsTable();
+      }
+      return;
+    }
+
+    var allId = t.getAttribute("data-doc-pdf-all");
+    if (allId) {
+      var dAll = findDocById(allId);
+      if (dAll) generateAllDocsForCompany(dAll, t);
+      return;
+    }
 
     var invId = t.getAttribute("data-doc-pdf-inv");
     if (invId) {
@@ -1097,7 +1130,7 @@
     var fileName = "Счета_пакет_" + todayStr + ".pdf";
 
     preloadStampAndSign()
-      .then(function () {
+      .then(function (assets) {
         var container = document.createElement("div");
         container.style.cssText = "width:100%;background:#ffffff;";
         for (var i = 0; i < list.length; i++) {
@@ -1105,7 +1138,7 @@
           if (i < list.length - 1) {
             pageWrap.style.cssText = "page-break-after:always;break-after:page;";
           }
-          pageWrap.appendChild(buildInvoiceNode(list[i]));
+          pageWrap.appendChild(buildInvoiceNode(list[i], assets));
           container.appendChild(pageWrap);
         }
         var opts = {
@@ -1649,6 +1682,105 @@
       .catch(function () {
         if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = origText; }
         alert("Не удалось сформировать Накладную PDF.");
+      });
+  }
+
+  function generateAllDocsForCompany(doc, triggerBtn) {
+    if (typeof window.html2pdf !== "function") {
+      alert("Модуль PDF ещё загружается. Повторите через пару секунд.");
+      return;
+    }
+    if (!doc.waybillDate) {
+      doc.waybillDate = toIsoDate(new Date());
+      saveDocs();
+      renderDocsTable();
+    }
+
+    var origText = triggerBtn ? triggerBtn.textContent : "";
+    if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "PDF..."; }
+
+    var invName = "Счет_№" + doc.docNumber + "_" + safeFilenamePart(doc.buyerName) + ".pdf";
+    var wbName = "Накладная_З2_№" + doc.docNumber + "_" + safeFilenamePart(doc.buyerName) + ".pdf";
+    var invBlobSaved = null;
+
+    preloadStampAndSign()
+      .then(function (assets) {
+        var invEl = buildInvoiceNode(doc, assets);
+        var invOpt = {
+          margin: [10, 10, 10, 10],
+          filename: invName,
+          image: { type: "jpeg", quality: 0.96 },
+          html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false, scrollX: 0, scrollY: 0 },
+          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+          pagebreak: { mode: ["avoid-all", "css", "legacy"] }
+        };
+        return window.html2pdf().set(invOpt).from(invEl).outputPdf("blob");
+      })
+      .then(function (invBlob) {
+        invBlobSaved = invBlob;
+        var wbEl = buildWaybillNode(doc);
+        var wbOpt = {
+          margin: [8, 8, 8, 8],
+          filename: wbName,
+          image: { type: "jpeg", quality: 0.96 },
+          html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false, scrollX: 0, scrollY: 0 },
+          jsPDF: { unit: "mm", format: "a4", orientation: "landscape" },
+          pagebreak: { mode: ["avoid-all", "css", "legacy"] }
+        };
+        return window.html2pdf().set(wbOpt).from(wbEl).outputPdf("blob");
+      })
+      .then(function (wbBlob) {
+        if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = origText; }
+        var shared = false;
+        try {
+          if (typeof File === "function" && navigator.share) {
+            var f1 = new File([invBlobSaved], invName, { type: "application/pdf" });
+            var f2 = new File([wbBlob], wbName, { type: "application/pdf" });
+            if (!navigator.canShare || navigator.canShare({ files: [f1, f2] })) {
+              shared = true;
+              return navigator.share({
+                files: [f1, f2],
+                title: "Документы № " + doc.docNumber + " (" + doc.buyerName + ")"
+              }).catch(function (err) {
+                if (err && err.name === "AbortError") return;
+                saveOrSharePdfBlob(invBlobSaved, invName, "Счёт № " + doc.docNumber);
+                setTimeout(function () {
+                  saveOrSharePdfBlob(wbBlob, wbName, "Накладная З-2 № " + doc.docNumber);
+                }, 450);
+              });
+            }
+          }
+        } catch (e) {}
+
+        if (!shared) {
+          var url1 = URL.createObjectURL(invBlobSaved);
+          var a1 = document.createElement("a");
+          a1.href = url1;
+          a1.download = invName;
+          document.body.appendChild(a1);
+          a1.click();
+          setTimeout(function () {
+            try { document.body.removeChild(a1); } catch (e) {}
+            try { URL.revokeObjectURL(url1); } catch (e) {}
+          }, 1500);
+
+          setTimeout(function () {
+            var url2 = URL.createObjectURL(wbBlob);
+            var a2 = document.createElement("a");
+            a2.href = url2;
+            a2.download = wbName;
+            document.body.appendChild(a2);
+            a2.click();
+            setTimeout(function () {
+              try { document.body.removeChild(a2); } catch (e) {}
+              try { URL.revokeObjectURL(url2); } catch (e) {}
+            }, 1500);
+          }, 450);
+        }
+      })
+      .catch(function () {
+        if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = origText; }
+        alert("Не удалось сформировать пакет документов PDF.");
       });
   }
 

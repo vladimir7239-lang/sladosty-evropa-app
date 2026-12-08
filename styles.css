@@ -3576,6 +3576,61 @@ body.view-mobile .wh-ai-dup-meta {
   margin-top: 8px;
 }
 
+.doc-wb-date-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.doc-wb-clear-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--border-input);
+  background: #ffffff;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.doc-wb-clear-btn:hover {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.doc-wb-inline-clear {
+  border: none;
+  background: transparent;
+  color: #b91c1c;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 0 3px;
+  margin-left: 2px;
+  line-height: 1;
+  border-radius: 4px;
+}
+
+.doc-wb-inline-clear:hover {
+  background: #fee2e2;
+}
+
+.doc-pdf-btn-all {
+  background: var(--brand-green-dark) !important;
+  color: #ffffff !important;
+  border-color: var(--brand-green-dark) !important;
+}
+
+.doc-pdf-btn-all:hover {
+  background: #144a18 !important;
+}
+
 /* Плавающая кнопка «Наверх / Ввод» */
 .scroll-top-fab {
   position: fixed;

@@ -2473,33 +2473,37 @@ html, body {
   font-weight: 700;
 }
 
-/* Штрихкоды, сканер и разделённые блоки формы прихода */
+/* Штрихкоды, сканер и разделённые 3 блока формы прихода */
 .wh-in-sections {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .wh-step-card {
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--border-subtle);
+  padding: 13px 15px;
+  border-radius: 13px;
+  border: 1.5px solid var(--border-hairline);
   background: #ffffff;
+  box-shadow: 0 1px 3px rgba(45, 30, 23, 0.03);
 }
 
+/* Блок 1: Товар и фото — лёгкий нейтрально-тёплый фон */
 .wh-step-product {
-  background: #f4f9ff;
-  border-color: #c9e2fa;
-}
-
-.wh-step-qty {
-  background: #ffffff;
-  border-color: #e6dfd5;
-}
-
-.wh-step-barcodes {
   background: #fbf8f3;
-  border-color: #e8dfd2;
+  border-color: #e6ddd0;
+}
+
+/* Блок 2: Штрихкоды — мягкий голубой акцент */
+.wh-step-barcodes {
+  background: var(--brand-sky-soft);
+  border-color: #bae6fd;
+}
+
+/* Блок 3: Количество, цена и расчёт — мягкий зелёный акцент */
+.wh-step-qty {
+  background: var(--brand-green-soft);
+  border-color: #b7e49c;
 }
 
 .wh-step-head {
@@ -2508,11 +2512,11 @@ html, body {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .wh-step-title {
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -2520,7 +2524,164 @@ html, body {
 }
 
 .wh-step-product .wh-step-title {
+  color: #5b4636;
+}
+
+.wh-step-barcodes .wh-step-title {
   color: #0369a1;
+}
+
+.wh-step-qty .wh-step-title {
+  color: var(--brand-green-dark);
+}
+
+.wh-supplier-slot {
+  margin-bottom: 10px;
+}
+
+.wh-supplier-inline {
+  flex-wrap: wrap;
+}
+
+.wh-bottom-row-inside {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(27, 94, 32, 0.22);
+}
+
+.wh-step-qty .ui-input,
+.wh-step-qty .ui-select,
+.wh-step-product .ui-select {
+  background-color: #ffffff;
+}
+
+/* Индикатор оффлайн-очереди, Корзина и Undo-плашка */
+.wh-pending-chip {
+  background: #fef3c7 !important;
+  border-color: #f59e0b !important;
+  color: #92400e !important;
+  font-weight: 700 !important;
+}
+
+.wh-pending-chip:hover {
+  background: #fde68a !important;
+}
+
+.wh-trash-btn {
+  border-color: #e5ddd0;
+}
+
+.wh-trash-sub {
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  margin-bottom: 10px;
+}
+
+.wh-trash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 54vh;
+  overflow-y: auto;
+}
+
+.wh-trash-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid #e7dfd4;
+  background: #fdfbf7;
+}
+
+.wh-trash-item-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.wh-trash-item-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  word-break: break-word;
+}
+
+.wh-trash-item-meta {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+.wh-trash-clear-btn {
+  color: #b91c1c !important;
+  border-color: #fecaca !important;
+  background: #fef2f2 !important;
+}
+
+.wh-undo-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 280px;
+  max-width: calc(100vw - 24px);
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: #2d1e17;
+  color: #ffffff;
+  box-shadow: 0 12px 32px rgba(45, 30, 23, 0.34);
+  font-size: 13.5px;
+}
+
+.wh-undo-toast-text {
+  font-weight: 600;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.wh-undo-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.wh-undo-toast-btn {
+  border: none;
+  border-radius: 8px;
+  padding: 6px 12px;
+  background: #7ad026;
+  color: #163b14;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wh-undo-toast-btn:hover {
+  background: #8ee03e;
+}
+
+.wh-undo-toast-close {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 15px;
+  cursor: pointer;
+  padding: 2px 4px;
+  line-height: 1;
+}
+
+.wh-undo-toast-close:hover {
+  color: #ffffff;
 }
 
 .wh-product-main-row {
@@ -4187,6 +4348,26 @@ body.view-mobile .numpad-dialog {
   max-height: 92vh;
   overflow-y: auto;
   padding: 14px 12px;
+}
+
+body.view-mobile .wh-step-card {
+  padding: 11px 10px;
+}
+
+body.view-mobile .wh-trash-item {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+body.view-mobile .wh-undo-toast {
+  left: 10px;
+  right: 10px;
+  bottom: 12px;
+  transform: none;
+  min-width: 0;
+  max-width: none;
+  padding: 10px 12px;
+  gap: 10px;
 }
 
 body.view-mobile .list-add-row,

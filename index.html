@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261207_p1">
+  <link rel="stylesheet" href="styles.css?v=20261208_w1">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -743,7 +743,8 @@
           <div class="sheet" style="padding: 16px 18px;">
             <div class="section-head" style="margin-bottom: 12px;">
               <span class="section-title">Складской учёт — приход товара и оплаты</span>
-              <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+              <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                <button type="button" id="whPendingSyncBtn" class="btn-chip wh-pending-chip hidden" title="Есть неотправленные изменения — нажмите, чтобы отправить в облако">⏳ В очереди: <span id="whPendingCount">0</span></button>
                 <button type="button" id="openWhSuppliersBtn" class="btn-link">Поставщики (<span id="whSuppliersCount">0</span>)</button>
                 <button type="button" id="openWhProductsBtn" class="btn-link">База товаров (<span id="whProductsCount">0</span>)</button>
                 <button type="button" id="syncWhSheetBtn" class="btn-chip" title="Выгрузить складской учёт на лист «Склад» в Google Таблице">В Таблицу</button>
@@ -797,26 +798,29 @@
                     <input type="text" id="whDateInput" class="ui-input has-lead-icon order-calendar-trigger" readonly style="height: 38px; min-height: 38px; font-size: 14px;">
                   </div>
                 </div>
-
-                <div class="wh-inline-field">
-                  <label for="whSupplierSelect">Поставщик:</label>
-                  <select id="whSupplierSelect" class="ui-select" style="width: 185px; height: 38px; min-height: 38px; font-size: 14px;"></select>
-                  <button type="button" id="whEditSuppliersInlineBtn" class="btn-link" style="white-space: nowrap;">Изм.</button>
-                </div>
               </div>
             </div>
 
-            <!-- Блок полей: ПРИХОД ТОВАРА -->
+            <!-- Блок полей: ПРИХОД ТОВАРА (3 визуально разделённые секции) -->
             <div id="whIncomingFields" class="wh-in-sections">
-              <!-- Шаг 1: Товар и сканер -->
+              <!-- Блок 1: Товар и фото -->
               <div class="wh-step-card wh-step-product">
                 <div class="wh-step-head">
-                  <span class="wh-step-title">1. Товар</span>
+                  <span class="wh-step-title">📦 1. Товар и фото</span>
                   <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                     <button type="button" id="whAiLookupBtn" class="btn-link wh-ai-trigger-link hidden" title="Подобрать точное название через Gemini + Google">✨ Подобрать название</button>
                     <span id="whProductBadgeHint" class="field-hint" style="margin: 0;">Начните вводить название или отсканируйте штрихкод</span>
                   </div>
                 </div>
+
+                <div id="whProductSupplierSlot" class="wh-supplier-slot">
+                  <div id="whSupplierFieldWrap" class="wh-inline-field wh-supplier-inline">
+                    <label for="whSupplierSelect">Поставщик:</label>
+                    <select id="whSupplierSelect" class="ui-select" style="width: 210px; height: 38px; min-height: 38px; font-size: 14px;"></select>
+                    <button type="button" id="whEditSuppliersInlineBtn" class="btn-link" style="white-space: nowrap;">Изм.</button>
+                  </div>
+                </div>
+
                 <div class="wh-product-main-row">
                   <div class="wh-autocomplete-wrap" style="flex: 1; min-width: 240px;">
                     <input
@@ -840,6 +844,7 @@
                     <span>Поток (+1 кор.)</span>
                   </label>
                 </div>
+
                 <div id="whAiSuggestBar" class="wh-ai-suggest-bar hidden">
                   <div class="wh-ai-suggest-head">
                     <span id="whAiSuggestTitle" class="wh-ai-suggest-title">Подсказки названия</span>
@@ -849,12 +854,59 @@
                   <div id="whAiSuggestChips" class="wh-ai-suggest-chips"></div>
                 </div>
                 <div id="whScanStatusBadge" class="wh-scan-status hidden" style="margin-top: 8px;"></div>
+
+                <!-- Фото товара (камера / галерея + превью + определить по фото) -->
+                <div class="wh-photo-strip">
+                  <div id="whPhotoThumbBox" class="wh-photo-thumb-box" title="Нажмите, чтобы увеличить фото">
+                    <span id="whPhotoPlaceholder" class="wh-photo-placeholder">🖼</span>
+                    <img id="whPhotoPreviewImg" class="wh-photo-preview-img hidden" alt="Фото товара">
+                  </div>
+                  <div class="wh-photo-controls">
+                    <div class="wh-photo-btns">
+                      <label class="btn btn-secondary btn-compact wh-photo-btn" title="Сфотографировать товар на камеру">
+                        📷 Камера
+                        <input type="file" id="whPhotoCameraInput" accept="image/*" capture="environment" class="wh-sr-file-input">
+                      </label>
+                      <label class="btn btn-secondary btn-compact wh-photo-btn" title="Выбрать фото из галереи">
+                        🖼 Галерея
+                        <input type="file" id="whPhotoGalleryInput" accept="image/*" class="wh-sr-file-input">
+                      </label>
+                      <button type="button" id="whPhotoIdentifyBtn" class="btn btn-compact wh-photo-ai-btn hidden" title="Определить название товара и шт/кор по фото через Gemini">✨ Определить название по фото</button>
+                      <button type="button" id="whPhotoRemoveBtn" class="btn btn-secondary btn-compact wh-photo-del-btn hidden" title="Удалить фото товара">✕ Удалить</button>
+                    </div>
+                    <div id="whPhotoStatusText" class="wh-photo-status">Фото товара необязательно (сжимается автоматически до ~800px)</div>
+                  </div>
+                </div>
               </div>
 
-              <!-- Шаг 2: Количество и цена -->
+              <!-- Блок 2: Штрихкоды (штука и коробка) -->
+              <div class="wh-step-card wh-step-barcodes">
+                <div class="wh-step-head">
+                  <span class="wh-step-title">🏷 2. Штрихкоды (штука и коробка)</span>
+                  <span class="field-hint" style="margin: 0;">Сохраняются в карточку товара и передаются в Google Таблицу</span>
+                </div>
+                <div class="wh-barcodes-grid">
+                  <div class="field-group">
+                    <label for="whBarcodeItemInput">🏷 Штрихкод товара (на штуке)</label>
+                    <div class="wh-barcode-input-wrap">
+                      <input type="text" id="whBarcodeItemInput" class="ui-input wh-barcode-input" inputmode="numeric" placeholder="Штрихкод на товаре" autocomplete="off">
+                      <button type="button" id="whScanItemBtn" class="wh-mini-scan-btn" title="Сканировать штрихкод товара">📷</button>
+                    </div>
+                  </div>
+                  <div class="field-group">
+                    <label for="whBarcodeBoxInput">📦 Штрихкод коробки (если есть)</label>
+                    <div class="wh-barcode-input-wrap">
+                      <input type="text" id="whBarcodeBoxInput" class="ui-input wh-barcode-input" inputmode="numeric" placeholder="Штрихкод на оригинальной коробке" autocomplete="off">
+                      <button type="button" id="whScanBoxBtn" class="wh-mini-scan-btn" title="Сканировать штрихкод коробки">📷</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Блок 3: Количество, цена и расчёт -->
               <div class="wh-step-card wh-step-qty">
                 <div class="wh-step-head">
-                  <span class="wh-step-title">2. Количество и цена</span>
+                  <span class="wh-step-title">🧮 3. Количество, цена и расчёт</span>
                 </div>
                 <div class="wh-qty-grid">
                   <div class="field-group">
@@ -883,72 +935,26 @@
                     <select id="whPriceHistorySelect" class="ui-select wh-history-select hidden" aria-label="История цен с датами"></select>
                   </div>
                 </div>
-              </div>
 
-              <!-- Шаг 3: Штрихкоды и фото товара -->
-              <div class="wh-step-card wh-step-barcodes">
-                <div class="wh-step-head">
-                  <span class="wh-step-title">3. Штрихкоды и фото товара</span>
-                  <span class="field-hint" style="margin: 0;">Сохраняются в карточку товара и передаются в Google Таблицу</span>
-                </div>
-                <div class="wh-barcodes-grid">
-                  <div class="field-group">
-                    <label for="whBarcodeItemInput">🏷 Штрихкод товара (на штуке)</label>
-                    <div class="wh-barcode-input-wrap">
-                      <input type="text" id="whBarcodeItemInput" class="ui-input wh-barcode-input" inputmode="numeric" placeholder="Штрихкод на товаре" autocomplete="off">
-                      <button type="button" id="whScanItemBtn" class="wh-mini-scan-btn" title="Сканировать штрихкод товара">📷</button>
-                    </div>
+                <div class="wh-bottom-row wh-bottom-row-inside">
+                  <div class="field-group" style="flex: 1; min-width: 220px;">
+                    <input type="text" id="whCommentInput" class="ui-input" placeholder="Комментарий к приходу (необязательно)" style="height: 42px;">
                   </div>
-                  <div class="field-group">
-                    <label for="whBarcodeBoxInput">📦 Штрихкод коробки (если есть)</label>
-                    <div class="wh-barcode-input-wrap">
-                      <input type="text" id="whBarcodeBoxInput" class="ui-input wh-barcode-input" inputmode="numeric" placeholder="Штрихкод на оригинальной коробке" autocomplete="off">
-                      <button type="button" id="whScanBoxBtn" class="wh-mini-scan-btn" title="Сканировать штрихкод коробки">📷</button>
-                    </div>
+                  <div class="wh-live-sum-box">
+                    <span id="whLivePiecesText" class="muted-text">0 шт.</span>
+                    <strong id="whLiveSumText" class="wh-live-sum-val">0 ₸</strong>
                   </div>
-                </div>
-
-                <!-- Фото товара (камера / галерея + превью + определить по фото) -->
-                <div class="wh-photo-strip">
-                  <div id="whPhotoThumbBox" class="wh-photo-thumb-box" title="Нажмите, чтобы увеличить фото">
-                    <span id="whPhotoPlaceholder" class="wh-photo-placeholder">🖼</span>
-                    <img id="whPhotoPreviewImg" class="wh-photo-preview-img hidden" alt="Фото товара">
+                  <div class="wh-submit-btns">
+                    <button type="button" id="whCancelEditBtn" class="btn btn-secondary hidden" style="height: 42px;">Отмена</button>
+                    <button type="submit" id="whSubmitBtn" class="btn btn-primary" style="height: 42px; padding: 0 20px;">+ Добавить приход</button>
                   </div>
-                  <div class="wh-photo-controls">
-                    <div class="wh-photo-btns">
-                      <label class="btn btn-secondary btn-compact wh-photo-btn" title="Сфотографировать товар на камеру">
-                        📷 Камера
-                        <input type="file" id="whPhotoCameraInput" accept="image/*" capture="environment" class="wh-sr-file-input">
-                      </label>
-                      <label class="btn btn-secondary btn-compact wh-photo-btn" title="Выбрать фото из галереи">
-                        🖼 Галерея
-                        <input type="file" id="whPhotoGalleryInput" accept="image/*" class="wh-sr-file-input">
-                      </label>
-                      <button type="button" id="whPhotoIdentifyBtn" class="btn btn-compact wh-photo-ai-btn hidden" title="Определить название товара по фото через Gemini">✨ Определить название по фото</button>
-                      <button type="button" id="whPhotoRemoveBtn" class="btn btn-secondary btn-compact wh-photo-del-btn hidden" title="Удалить фото товара">✕ Удалить</button>
-                    </div>
-                    <div id="whPhotoStatusText" class="wh-photo-status">Фото товара необязательно (сжимается автоматически до ~800px)</div>
-                  </div>
-                </div>
-              </div>
-
-              <div class="wh-bottom-row">
-                <div class="field-group" style="flex: 1; min-width: 220px;">
-                  <input type="text" id="whCommentInput" class="ui-input" placeholder="Комментарий к приходу (необязательно)" style="height: 42px;">
-                </div>
-                <div class="wh-live-sum-box">
-                  <span id="whLivePiecesText" class="muted-text">0 шт.</span>
-                  <strong id="whLiveSumText" class="wh-live-sum-val">0 ₸</strong>
-                </div>
-                <div class="wh-submit-btns">
-                  <button type="button" id="whCancelEditBtn" class="btn btn-secondary hidden" style="height: 42px;">Отмена</button>
-                  <button type="submit" id="whSubmitBtn" class="btn btn-primary" style="height: 42px; padding: 0 20px;">+ Добавить приход</button>
                 </div>
               </div>
             </div>
 
             <!-- Блок полей: РАСХОД / ОПЛАТА -->
             <div id="whExpenseFields" class="hidden">
+              <div id="whExpenseSupplierSlot" class="wh-supplier-slot" style="margin-bottom: 10px;"></div>
               <div class="wh-out-grid">
                 <div class="field-group">
                   <label for="whExpNameInput">Название операции (расход / оплата)</label>
@@ -1021,6 +1027,7 @@
                   <input type="checkbox" id="whPdfWithPhotosToggle" checked>
                   <span>С фото</span>
                 </label>
+                <button type="button" id="whOpenTrashBtn" class="btn btn-secondary btn-compact wh-trash-btn" title="Открыть корзину удалённых записей склада">🗑 Корзина (<span id="whTrashCount">0</span>)</button>
                 <button type="button" id="whResetFiltersBtn" class="btn btn-secondary btn-compact" title="Сбросить все активные фильтры">Сбросить фильтры</button>
               </div>
             </div>
@@ -1642,13 +1649,38 @@
     </div>
   </div>
 
+  <!-- МОДАЛКА «КОРЗИНА» УДАЛЁННЫХ ЗАПИСЕЙ СКЛАДА -->
+  <div id="whTrashModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="list-dialog" style="max-width: 620px;">
+      <div class="modal-head">
+        <span class="modal-title">🗑 Корзина удалённых записей склада</span>
+        <button type="button" id="whTrashCloseBtn" class="modal-close">✕</button>
+      </div>
+      <div class="wh-trash-sub">Хранятся последние 25 удалённых операций. Нажмите «Восстановить», чтобы вернуть запись в таблицу и в облако.</div>
+      <div id="whTrashList" class="wh-trash-list"></div>
+      <div class="form-actions" style="margin-top: 14px; justify-content: space-between; gap: 8px;">
+        <button type="button" id="whClearTrashBtn" class="btn btn-secondary wh-trash-clear-btn">Очистить корзину</button>
+        <button type="button" id="whTrashDoneBtn" class="btn btn-primary">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ВСПЛЫВАЮЩАЯ ПЛАШКА ОТМЕНЫ УДАЛЕНИЯ (UNDO TOAST) -->
+  <div id="whUndoToast" class="wh-undo-toast hidden" role="status" aria-live="polite">
+    <span id="whUndoToastText" class="wh-undo-toast-text">Запись удалена</span>
+    <div class="wh-undo-toast-actions">
+      <button type="button" id="whUndoToastBtn" class="wh-undo-toast-btn">Отменить</button>
+      <button type="button" id="whUndoToastCloseBtn" class="wh-undo-toast-close" title="Закрыть">✕</button>
+    </div>
+  </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="auth.js"></script>
   <script src="app.js?v=20261206_r1"></script>
   <script src="orders.js"></script>
-  <script src="warehouse.js?v=20261207_p1"></script>
+  <script src="warehouse.js?v=20261208_w1"></script>
   <script src="documents.js?v=20261206_d2"></script>
 </body>
 </html>

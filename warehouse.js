@@ -4,6 +4,9 @@
   var STORAGE_WH_ENTRIES_KEY = "ipad_kassa_wh_entries_v2";
   var STORAGE_WH_PRODUCTS_KEY = "ipad_kassa_wh_products_v2";
   var STORAGE_WH_SUPPLIERS_KEY = "ipad_kassa_wh_suppliers_v1";
+  var STORAGE_WH_LOOKUP_CACHE_KEY = "ipad_kassa_wh_lookup_cache_v1";
+  var STORAGE_WH_PENDING_KEY = "ipad_kassa_wh_pending_v1";
+  var STORAGE_WH_TRASH_KEY = "ipad_kassa_wh_trash_v1";
   var STORAGE_CLOUD_KEY = "ipad_kassa_cloud_v1";
   var STORAGE_SETTINGS_KEY = "ipad_kassa_settings_v2";
 
@@ -115,8 +118,23 @@
   var openWhProductsBtn = document.getElementById("openWhProductsBtn");
   var openWhSuppliersBtn = document.getElementById("openWhSuppliersBtn");
   var whEditSuppliersInlineBtn = document.getElementById("whEditSuppliersInlineBtn");
+  var whPendingSyncBtn = document.getElementById("whPendingSyncBtn");
+  var whPendingCount = document.getElementById("whPendingCount");
   var syncWhSheetBtn = document.getElementById("syncWhSheetBtn");
   var syncWhSheetToolbarBtn = document.getElementById("syncWhSheetToolbarBtn");
+  var whOpenTrashBtn = document.getElementById("whOpenTrashBtn");
+  var whTrashCount = document.getElementById("whTrashCount");
+  var whTrashModal = document.getElementById("whTrashModal");
+  var whTrashCloseBtn = document.getElementById("whTrashCloseBtn");
+  var whTrashDoneBtn = document.getElementById("whTrashDoneBtn");
+  var whTrashList = document.getElementById("whTrashList");
+  var whClearTrashBtn = document.getElementById("whClearTrashBtn");
+  var whUndoToast = document.getElementById("whUndoToast");
+  var whUndoToastText = document.getElementById("whUndoToastText");
+  var whUndoToastBtn = document.getElementById("whUndoToastBtn");
+  var whUndoToastCloseBtn = document.getElementById("whUndoToastCloseBtn");
+  var undoToastTimer = null;
+  var undoToastEntryId = null;
   var whFilterNoPriceBtn = document.getElementById("whFilterNoPriceBtn");
   var whNoPriceCount = document.getElementById("whNoPriceCount");
   var whResetFiltersBtn = document.getElementById("whResetFiltersBtn");
@@ -144,6 +162,9 @@
   var modeBtns = document.querySelectorAll(".wh-mode-btn");
   var whDateInput = document.getElementById("whDateInput");
   var whSupplierSelect = document.getElementById("whSupplierSelect");
+  var whSupplierFieldWrap = document.getElementById("whSupplierFieldWrap");
+  var whProductSupplierSlot = document.getElementById("whProductSupplierSlot");
+  var whExpenseSupplierSlot = document.getElementById("whExpenseSupplierSlot");
   var whIncomingFields = document.getElementById("whIncomingFields");
   var whExpenseFields = document.getElementById("whExpenseFields");
 
@@ -334,6 +355,101 @@
     };
   }
 
+  // Безопасная запись в localStorage: при QuotaExceededError очищает кэш ИИ и повторяет без падения UI
+  function safeStorageSet(key, value) {
+    try {
+      localStorage.setItem(key, value);
+      return true;
+    } catch (err) {
+      var isQuota =
+        err &&
+        (err.name === "QuotaExceededError" ||
+          err.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+          err.code === 22 ||
+          err.code === 1014);
+      if (isQuota && key !== STORAGE_WH_LOOKUP_CACHE_KEY) {
+        try {
+          localStorage.removeItem(STORAGE_WH_LOOKUP_CACHE_KEY);
+          localStorage.setItem(key, value);
+          return true;
+        } catch (err2) {
+          return false;
+        }
+      }
+      return false;
+    }
+  }
+
+  function loadPendingQueue() {
+    var empty = { upserts: {}, deletes: {}, metaDirty: false };
+    try {
+      var raw = localStorage.getItem(STORAGE_WH_PENDING_KEY);
+      if (!raw) return empty;
+      var p = JSON.parse(raw);
+      return {
+        upserts: p && p.upserts && typeof p.upserts === "object" ? p.upserts : {},
+        deletes: p && p.deletes && typeof p.deletes === "object" ? p.deletes : {},
+        metaDirty: !!(p && p.metaDirty)
+      };
+    } catch (e) {
+      return empty;
+    }
+  }
+
+  var pendingQueue = loadPendingQueue();
+  var isFlushingPending = false;
+
+  function savePendingQueue() {
+    safeStorageSet(STORAGE_WH_PENDING_KEY, JSON.stringify(pendingQueue));
+  }
+
+  function getPendingCount() {
+    return (
+      Object.keys(pendingQueue.upserts || {}).length +
+      Object.keys(pendingQueue.deletes || {}).length +
+      (pendingQueue.metaDirty ? 1 : 0)
+    );
+  }
+
+  function updatePendingUI() {
+    if (!whPendingSyncBtn) return;
+    var cnt = getPendingCount();
+    if (whPendingCount) whPendingCount.textContent = String(cnt);
+    if (cnt > 0) {
+      whPendingSyncBtn.classList.remove("hidden");
+      if (!isFlushingPending) {
+        whPendingSyncBtn.innerHTML = '⏳ В очереди: <span id="whPendingCount">' + cnt + "</span>";
+        whPendingCount = document.getElementById("whPendingCount");
+      }
+    } else {
+      whPendingSyncBtn.classList.add("hidden");
+    }
+  }
+
+  function loadTrash() {
+    try {
+      var raw = localStorage.getItem(STORAGE_WH_TRASH_KEY);
+      if (!raw) return [];
+      var p = JSON.parse(raw);
+      return Array.isArray(p) ? p : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  var trashItems = loadTrash();
+
+  function saveTrash() {
+    if (trashItems.length > 25) {
+      trashItems = trashItems.slice(0, 25);
+    }
+    safeStorageSet(STORAGE_WH_TRASH_KEY, JSON.stringify(trashItems));
+  }
+
+  function updateTrashCountUI() {
+    if (whTrashCount) whTrashCount.textContent = String(trashItems.length);
+  }
+
   function loadSuppliers() {
     try {
       var raw = localStorage.getItem(STORAGE_WH_SUPPLIERS_KEY);
@@ -346,7 +462,7 @@
   }
 
   function saveSuppliers(skipCloud) {
-    localStorage.setItem(STORAGE_WH_SUPPLIERS_KEY, JSON.stringify(suppliers));
+    safeStorageSet(STORAGE_WH_SUPPLIERS_KEY, JSON.stringify(suppliers));
     if (whSuppliersCount) whSuppliersCount.textContent = String(suppliers.length);
     if (!skipCloud) syncWhMetaToCloud();
   }
@@ -363,7 +479,7 @@
   }
 
   function saveProducts(skipCloud) {
-    localStorage.setItem(STORAGE_WH_PRODUCTS_KEY, JSON.stringify(products));
+    safeStorageSet(STORAGE_WH_PRODUCTS_KEY, JSON.stringify(products));
     if (whProductsCount) whProductsCount.textContent = String(products.length);
     if (!skipCloud) syncWhMetaToCloud();
   }
@@ -380,7 +496,7 @@
   }
 
   function saveEntries() {
-    localStorage.setItem(STORAGE_WH_ENTRIES_KEY, JSON.stringify(entries));
+    safeStorageSet(STORAGE_WH_ENTRIES_KEY, JSON.stringify(entries));
   }
 
   // ==================== ОБЛАКО SUPABASE + GOOGLE ТАБЛИЦА (ЛИСТ «СКЛАД») ====================
@@ -466,25 +582,271 @@
     };
   }
 
+  function cloneEntryShallow(e) {
+    if (!e || typeof e !== "object") return null;
+    return {
+      id: e.id,
+      type: e.type === "out" ? "out" : "in",
+      date: e.date || "",
+      supplier: e.supplier || "",
+      name: e.name || "",
+      boxes: parseNum(e.boxes),
+      perBox: parseNum(e.perBox),
+      price: parseNum(e.price),
+      total: Math.round(parseNum(e.total)),
+      expense: Math.round(parseNum(e.expense)),
+      comment: e.comment || "",
+      createdAt: Number(e.createdAt) || Date.now()
+    };
+  }
+
+  function mergeHistoryArrays(histA, histB) {
+    var combined = [];
+    var seen = {};
+    var all = (Array.isArray(histA) ? histA : []).concat(Array.isArray(histB) ? histB : []);
+    for (var i = 0; i < all.length; i++) {
+      var h = all[i];
+      if (!h || typeof h !== "object") continue;
+      var val = parseNum(h.value);
+      var dt = String(h.date || "");
+      var key = dt + "|" + val;
+      if (!seen[key]) {
+        seen[key] = true;
+        combined.push({ value: val, date: dt });
+      }
+    }
+    combined.sort(function (a, b) {
+      return String(b.date || "").localeCompare(String(a.date || ""));
+    });
+    return combined.slice(0, 30);
+  }
+
+  // Безопасное объединение каталога товаров с разных устройств без затирания правок друг друга
+  function mergeProductsCatalog(cloudList, localList, keepLocalOnly) {
+    var byKey = {};
+    var order = [];
+    var changed = false;
+
+    for (var i = 0; i < (cloudList || []).length; i++) {
+      var cp = normalizeProduct(cloudList[i]);
+      var ck = String(cp.name || "").trim().toLowerCase();
+      if (!ck) continue;
+      byKey[ck] = cp;
+      order.push(ck);
+    }
+
+    for (var j = 0; j < (localList || []).length; j++) {
+      var lp = normalizeProduct(localList[j]);
+      var lk = String(lp.name || "").trim().toLowerCase();
+      if (!lk) continue;
+
+      if (!byKey[lk]) {
+        if (keepLocalOnly) {
+          byKey[lk] = lp;
+          order.push(lk);
+          changed = true;
+        }
+      } else {
+        var base = byKey[lk];
+        var mergedPerBoxHist = mergeHistoryArrays(base.perBoxHistory, lp.perBoxHistory);
+        var mergedPriceHist = mergeHistoryArrays(base.priceHistory, lp.priceHistory);
+
+        if (mergedPerBoxHist.length > (base.perBoxHistory || []).length) changed = true;
+        if (mergedPriceHist.length > (base.priceHistory || []).length) changed = true;
+
+        var merged = normalizeProduct({
+          name: base.name,
+          perBox: mergedPerBoxHist.length ? mergedPerBoxHist[0].value : (lp.perBox || base.perBox),
+          perBoxDate: mergedPerBoxHist.length ? mergedPerBoxHist[0].date : (lp.perBoxDate || base.perBoxDate),
+          perBoxHistory: mergedPerBoxHist,
+          price: mergedPriceHist.length ? mergedPriceHist[0].value : (lp.price || base.price),
+          priceDate: mergedPriceHist.length ? mergedPriceHist[0].date : (lp.priceDate || base.priceDate),
+          priceHistory: mergedPriceHist,
+          barcodeItem: base.barcodeItem || lp.barcodeItem || "",
+          barcodeBox: base.barcodeBox || lp.barcodeBox || "",
+          photoUrl: base.photoUrl || lp.photoUrl || ""
+        });
+
+        if (keepLocalOnly) {
+          // Если локально были несинхронизированные правки, приоритет у непустых локальных полей
+          if (lp.barcodeItem && lp.barcodeItem !== base.barcodeItem) { merged.barcodeItem = lp.barcodeItem; changed = true; }
+          if (lp.barcodeBox && lp.barcodeBox !== base.barcodeBox) { merged.barcodeBox = lp.barcodeBox; changed = true; }
+          if (lp.photoUrl && lp.photoUrl !== base.photoUrl) { merged.photoUrl = lp.photoUrl; changed = true; }
+        } else {
+          if (!base.barcodeItem && lp.barcodeItem) changed = true;
+          if (!base.barcodeBox && lp.barcodeBox) changed = true;
+          if (!base.photoUrl && lp.photoUrl) changed = true;
+        }
+        byKey[lk] = merged;
+      }
+    }
+
+    var result = [];
+    for (var k = 0; k < order.length; k++) {
+      result.push(byKey[order[k]]);
+    }
+    return { products: result, needsPush: changed };
+  }
+
+  function mergeSuppliersList(cloudSups, localSups, keepLocalOnly) {
+    var res = [];
+    var seen = {};
+    var changed = false;
+    var cList = Array.isArray(cloudSups) ? cloudSups : [];
+    for (var i = 0; i < cList.length; i++) {
+      var s = String(cList[i] || "").trim();
+      if (s && !seen[s.toLowerCase()]) {
+        seen[s.toLowerCase()] = true;
+        res.push(s);
+      }
+    }
+    if (keepLocalOnly && Array.isArray(localSups)) {
+      for (var j = 0; j < localSups.length; j++) {
+        var ls = String(localSups[j] || "").trim();
+        if (ls && !seen[ls.toLowerCase()]) {
+          seen[ls.toLowerCase()] = true;
+          res.push(ls);
+          changed = true;
+        }
+      }
+    }
+    return { suppliers: res.length ? res : DEFAULT_SUPPLIERS.slice(), needsPush: changed };
+  }
+
   function syncWhMetaToCloud() {
-    whCloudFetch("warehouse_products", "POST", {
+    pendingQueue.metaDirty = true;
+    savePendingQueue();
+    updatePendingUI();
+
+    return whCloudFetch("warehouse_products", "POST", {
       id: "main",
       data: {
         products: products,
         suppliers: suppliers
       },
       updated_at: Date.now()
-    }).catch(function () {});
+    })
+      .then(function () {
+        pendingQueue.metaDirty = false;
+        savePendingQueue();
+        updatePendingUI();
+      })
+      .catch(function () {
+        // Остаётся в pendingQueue.metaDirty до восстановления сети
+      });
   }
 
   function syncWhEntryToCloud(entry) {
-    if (!entry || !entry.id) return;
-    whCloudFetch("warehouse_entries", "POST", mapWhEntryToCloud(entry)).catch(function () {});
+    if (!entry || !entry.id) return Promise.resolve();
+    var copy = cloneEntryShallow(entry);
+    var sentStamp = Date.now();
+    copy._pendingStamp = sentStamp;
+    pendingQueue.upserts[entry.id] = copy;
+    delete pendingQueue.deletes[entry.id];
+    savePendingQueue();
+    updatePendingUI();
+
+    return whCloudFetch("warehouse_entries", "POST", mapWhEntryToCloud(copy))
+      .then(function () {
+        if (pendingQueue.upserts[entry.id] && pendingQueue.upserts[entry.id]._pendingStamp === sentStamp) {
+          delete pendingQueue.upserts[entry.id];
+          savePendingQueue();
+          updatePendingUI();
+        }
+      })
+      .catch(function () {
+        // Остаётся в pendingQueue.upserts
+      });
   }
 
   function deleteWhEntryFromCloud(entryId) {
-    if (!entryId) return;
-    whCloudFetch("warehouse_entries?id=eq." + encodeURIComponent(entryId), "DELETE").catch(function () {});
+    if (!entryId) return Promise.resolve();
+    delete pendingQueue.upserts[entryId];
+    pendingQueue.deletes[entryId] = Date.now();
+    savePendingQueue();
+    updatePendingUI();
+
+    return whCloudFetch("warehouse_entries?id=eq." + encodeURIComponent(entryId), "DELETE")
+      .then(function () {
+        delete pendingQueue.deletes[entryId];
+        savePendingQueue();
+        updatePendingUI();
+      })
+      .catch(function () {
+        // Остаётся в pendingQueue.deletes
+      });
+  }
+
+  function flushPendingQueue(manualTrigger) {
+    if (isFlushingPending) return Promise.resolve();
+    var upsertIds = Object.keys(pendingQueue.upserts || {});
+    var deleteIds = Object.keys(pendingQueue.deletes || {});
+    var needMeta = !!pendingQueue.metaDirty;
+    if (!upsertIds.length && !deleteIds.length && !needMeta) {
+      updatePendingUI();
+      return Promise.resolve();
+    }
+
+    isFlushingPending = true;
+    if (whPendingSyncBtn && !whPendingSyncBtn.classList.contains("hidden")) {
+      whPendingSyncBtn.textContent = "⏳ Отправка...";
+    }
+
+    var tasks = [];
+    for (var u = 0; u < upsertIds.length; u++) {
+      (function (id) {
+        var item = pendingQueue.upserts[id];
+        if (!item) return;
+        var stamp = item._pendingStamp || 0;
+        tasks.push(
+          whCloudFetch("warehouse_entries", "POST", mapWhEntryToCloud(item))
+            .then(function () {
+              if (pendingQueue.upserts[id] && (pendingQueue.upserts[id]._pendingStamp || 0) === stamp) {
+                delete pendingQueue.upserts[id];
+              }
+            })
+            .catch(function () {})
+        );
+      })(upsertIds[u]);
+    }
+
+    for (var d = 0; d < deleteIds.length; d++) {
+      (function (id) {
+        tasks.push(
+          whCloudFetch("warehouse_entries?id=eq." + encodeURIComponent(id), "DELETE")
+            .then(function () {
+              delete pendingQueue.deletes[id];
+            })
+            .catch(function () {})
+        );
+      })(deleteIds[d]);
+    }
+
+    if (needMeta) {
+      tasks.push(
+        whCloudFetch("warehouse_products", "POST", {
+          id: "main",
+          data: {
+            products: products,
+            suppliers: suppliers
+          },
+          updated_at: Date.now()
+        })
+          .then(function () {
+            pendingQueue.metaDirty = false;
+          })
+          .catch(function () {})
+      );
+    }
+
+    return Promise.all(tasks).then(function () {
+      isFlushingPending = false;
+      savePendingQueue();
+      updatePendingUI();
+      if (manualTrigger && getPendingCount() > 0) {
+        alert("Часть записей пока не удалось отправить (нет связи с облаком). Они сохранены в очереди и отправятся автоматически при появлении интернета.");
+      }
+    });
   }
 
   function syncWarehouseFromCloud() {
@@ -495,32 +857,81 @@
       .then(function (results) {
         var metaRows = results[0] || [];
         var entryRows = results[1] || [];
+        var hadMetaDirty = !!pendingQueue.metaDirty;
+        var shouldPushMergedMeta = false;
 
         if (metaRows.length > 0 && metaRows[0].data) {
           var meta = metaRows[0].data;
+          var cloudProds = [];
+          var cloudSups = [];
           if (Array.isArray(meta)) {
-            products = meta.map(normalizeProduct);
+            cloudProds = meta;
           } else if (meta && typeof meta === "object") {
-            if (Array.isArray(meta.products)) {
-              products = meta.products.map(normalizeProduct);
-            }
-            if (Array.isArray(meta.suppliers) && meta.suppliers.length) {
-              suppliers = meta.suppliers.slice();
-            }
+            if (Array.isArray(meta.products)) cloudProds = meta.products;
+            if (Array.isArray(meta.suppliers)) cloudSups = meta.suppliers;
           }
+
+          var mergedProdRes = mergeProductsCatalog(cloudProds, products, hadMetaDirty);
+          products = mergedProdRes.products;
+          if (mergedProdRes.needsPush) shouldPushMergedMeta = true;
+
+          if (cloudSups.length) {
+            var mergedSupRes = mergeSuppliersList(cloudSups, suppliers, hadMetaDirty);
+            suppliers = mergedSupRes.suppliers;
+            if (mergedSupRes.needsPush) shouldPushMergedMeta = true;
+          }
+
           saveProducts(true);
           saveSuppliers(true);
+          if (hadMetaDirty || shouldPushMergedMeta) {
+            syncWhMetaToCloud();
+          }
         } else {
           syncWhMetaToCloud();
         }
 
-        entries = entryRows.map(mapCloudToWhEntry);
+        // Сливаем облачные записи с локальной очередью pending (не затираем неотправленные и не воскрешаем удалённые)
+        var mergedMap = {};
+        var mergedList = [];
+        for (var i = 0; i < entryRows.length; i++) {
+          var mapped = mapCloudToWhEntry(entryRows[i]);
+          if (pendingQueue.deletes && pendingQueue.deletes[mapped.id]) {
+            continue;
+          }
+          mergedMap[mapped.id] = mergedList.length;
+          mergedList.push(mapped);
+        }
+
+        var pendingUpsertIds = Object.keys(pendingQueue.upserts || {});
+        for (var j = 0; j < pendingUpsertIds.length; j++) {
+          var pid = pendingUpsertIds[j];
+          var pEntry = cloneEntryShallow(pendingQueue.upserts[pid]);
+          if (!pEntry) continue;
+          if (Object.prototype.hasOwnProperty.call(mergedMap, pid)) {
+            mergedList[mergedMap[pid]] = pEntry;
+          } else {
+            mergedMap[pid] = mergedList.length;
+            mergedList.push(pEntry);
+          }
+        }
+
+        mergedList.sort(function (a, b) {
+          return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0);
+        });
+
+        entries = mergedList;
         saveEntries();
         populateDropdowns();
         renderWarehouseTable();
+        updatePendingUI();
+
+        if (getPendingCount() > 0) {
+          flushPendingQueue(false);
+        }
       })
       .catch(function () {
         // Офлайн — работаем с локальным кэшем
+        updatePendingUI();
       });
   }
 
@@ -1185,6 +1596,13 @@
     }
     whIncomingFields.classList.toggle("hidden", currentMode !== "in");
     whExpenseFields.classList.toggle("hidden", currentMode !== "out");
+    if (whSupplierFieldWrap) {
+      if (currentMode === "in" && whProductSupplierSlot && whSupplierFieldWrap.parentNode !== whProductSupplierSlot) {
+        whProductSupplierSlot.appendChild(whSupplierFieldWrap);
+      } else if (currentMode === "out" && whExpenseSupplierSlot && whSupplierFieldWrap.parentNode !== whExpenseSupplierSlot) {
+        whExpenseSupplierSlot.appendChild(whSupplierFieldWrap);
+      }
+    }
   }
 
   for (var mb = 0; mb < modeBtns.length; mb++) {
@@ -2061,13 +2479,220 @@
 
     var delId = e.target && e.target.getAttribute("data-wh-del");
     if (delId) {
-      if (!confirm("Удалить эту запись из складского учёта?")) return;
+      var targetEntry = null;
+      for (var di = 0; di < entries.length; di++) {
+        if (entries[di].id === delId) {
+          targetEntry = entries[di];
+          break;
+        }
+      }
+      if (!targetEntry) return;
+      moveEntryToTrash(targetEntry);
       entries = entries.filter(function (x) { return x.id !== delId; });
       saveEntries();
       deleteWhEntryFromCloud(delId);
       syncWarehouseToGoogleSheets();
       populateDropdowns();
       renderWarehouseTable();
+    }
+  });
+
+  // ==================== UNDO TOAST И КОРЗИНА УДАЛЁННЫХ ЗАПИСЕЙ ====================
+  function formatTrashTimestamp(ts) {
+    var d = new Date(Number(ts) || Date.now());
+    var dd = String(d.getDate()).length < 2 ? "0" + d.getDate() : String(d.getDate());
+    var mm = String(d.getMonth() + 1).length < 2 ? "0" + (d.getMonth() + 1) : String(d.getMonth() + 1);
+    var hh = String(d.getHours()).length < 2 ? "0" + d.getHours() : String(d.getHours());
+    var mi = String(d.getMinutes()).length < 2 ? "0" + d.getMinutes() : String(d.getMinutes());
+    return dd + "." + mm + "." + d.getFullYear() + " " + hh + ":" + mi;
+  }
+
+  function hideUndoToast() {
+    if (undoToastTimer) {
+      clearTimeout(undoToastTimer);
+      undoToastTimer = null;
+    }
+    undoToastEntryId = null;
+    if (whUndoToast) whUndoToast.classList.add("hidden");
+  }
+
+  function showUndoToast(entry) {
+    if (!whUndoToast || !whUndoToastText || !entry) return;
+    if (undoToastTimer) {
+      clearTimeout(undoToastTimer);
+      undoToastTimer = null;
+    }
+    undoToastEntryId = entry.id;
+    var label = String(entry.name || (entry.type === "out" ? "Расход" : "Приход")).trim();
+    if (label.length > 42) label = label.slice(0, 42) + "…";
+    whUndoToastText.textContent = "Запись «" + label + "» удалена";
+    whUndoToast.classList.remove("hidden");
+    undoToastTimer = setTimeout(function () {
+      hideUndoToast();
+    }, 7000);
+  }
+
+  function moveEntryToTrash(entry) {
+    var copy = cloneEntryShallow(entry);
+    if (!copy) return;
+    trashItems.unshift({
+      deletedAt: Date.now(),
+      entry: copy
+    });
+    if (trashItems.length > 25) {
+      trashItems = trashItems.slice(0, 25);
+    }
+    saveTrash();
+    updateTrashCountUI();
+    showUndoToast(copy);
+  }
+
+  function restoreEntryFromTrash(entryId) {
+    if (!entryId) return;
+    var foundIdx = -1;
+    for (var i = 0; i < trashItems.length; i++) {
+      if (trashItems[i] && trashItems[i].entry && trashItems[i].entry.id === entryId) {
+        foundIdx = i;
+        break;
+      }
+    }
+    if (foundIdx === -1) return;
+    var rec = trashItems[foundIdx];
+    trashItems.splice(foundIdx, 1);
+    saveTrash();
+    updateTrashCountUI();
+
+    var restored = cloneEntryShallow(rec.entry);
+    if (restored) {
+      var exists = false;
+      for (var j = 0; j < entries.length; j++) {
+        if (entries[j].id === restored.id) {
+          exists = true;
+          break;
+        }
+      }
+      if (!exists) {
+        entries.push(restored);
+        entries.sort(function (a, b) {
+          return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0);
+        });
+      }
+      saveEntries();
+      syncWhEntryToCloud(restored);
+      syncWarehouseToGoogleSheets();
+      populateDropdowns();
+      renderWarehouseTable();
+    }
+
+    if (undoToastEntryId === entryId) {
+      hideUndoToast();
+    }
+    if (whTrashModal && !whTrashModal.classList.contains("hidden")) {
+      renderTrashModal();
+    }
+  }
+
+  function renderTrashModal() {
+    if (!whTrashList) return;
+    if (!trashItems.length) {
+      whTrashList.innerHTML = '<div class="muted-text" style="padding: 16px 4px; text-align: center;">Корзина пуста. Удалённые записи склада появятся здесь.</div>';
+      if (whClearTrashBtn) whClearTrashBtn.disabled = true;
+      return;
+    }
+    if (whClearTrashBtn) whClearTrashBtn.disabled = false;
+
+    var html = "";
+    for (var i = 0; i < trashItems.length; i++) {
+      var item = trashItems[i];
+      if (!item || !item.entry) continue;
+      var en = item.entry;
+      var isOut = en.type === "out";
+      var sumTxt = isOut ? "−" + formatMoney(en.expense) : formatMoney(en.total);
+      var qtyTxt = isOut
+        ? "Расход"
+        : formatPlain(en.boxes) + " кор. × " + formatPlain(en.perBox) + " шт · " + formatMoney(en.price);
+      html +=
+        '<div class="wh-trash-item">' +
+          '<div class="wh-trash-item-info">' +
+            '<div class="wh-trash-item-title">' + escapeHtml(en.name || (isOut ? "Расход" : "Приход")) + "</div>" +
+            '<div class="wh-trash-item-meta">' +
+              escapeHtml(formatDisplayDate(en.date)) + " · " + escapeHtml(en.supplier || "—") +
+              " · " + escapeHtml(qtyTxt) + " · <strong>" + escapeHtml(sumTxt) + "</strong>" +
+              "<br>Удалено: " + escapeHtml(formatTrashTimestamp(item.deletedAt)) +
+            "</div>" +
+          "</div>" +
+          '<button type="button" class="btn btn-secondary btn-compact" data-wh-trash-restore="' + escapeHtml(en.id) + '">Восстановить</button>' +
+        "</div>";
+    }
+    whTrashList.innerHTML = html;
+  }
+
+  function openTrashModal() {
+    if (!whTrashModal) return;
+    renderTrashModal();
+    whTrashModal.classList.remove("hidden");
+  }
+
+  function closeTrashModal() {
+    if (whTrashModal) whTrashModal.classList.add("hidden");
+  }
+
+  if (whOpenTrashBtn) {
+    whOpenTrashBtn.addEventListener("click", openTrashModal);
+  }
+  if (whTrashCloseBtn) {
+    whTrashCloseBtn.addEventListener("click", closeTrashModal);
+  }
+  if (whTrashDoneBtn) {
+    whTrashDoneBtn.addEventListener("click", closeTrashModal);
+  }
+  if (whTrashModal) {
+    whTrashModal.addEventListener("click", function (e) {
+      if (e.target === whTrashModal) closeTrashModal();
+    });
+  }
+  if (whTrashList) {
+    whTrashList.addEventListener("click", function (e) {
+      var btn = e.target && e.target.closest("[data-wh-trash-restore]");
+      if (!btn) return;
+      restoreEntryFromTrash(btn.getAttribute("data-wh-trash-restore"));
+    });
+  }
+  if (whClearTrashBtn) {
+    whClearTrashBtn.addEventListener("click", function () {
+      if (!trashItems.length) return;
+      if (!confirm("Очистить корзину? Удалённые записи больше нельзя будет восстановить.")) return;
+      trashItems = [];
+      saveTrash();
+      updateTrashCountUI();
+      hideUndoToast();
+      renderTrashModal();
+    });
+  }
+  if (whUndoToastBtn) {
+    whUndoToastBtn.addEventListener("click", function () {
+      if (undoToastEntryId) {
+        restoreEntryFromTrash(undoToastEntryId);
+      }
+    });
+  }
+  if (whUndoToastCloseBtn) {
+    whUndoToastCloseBtn.addEventListener("click", hideUndoToast);
+  }
+
+  if (whPendingSyncBtn) {
+    whPendingSyncBtn.addEventListener("click", function () {
+      flushPendingQueue(true);
+    });
+  }
+
+  window.addEventListener("online", function () {
+    if (getPendingCount() > 0) {
+      flushPendingQueue(false).then(function () {
+        syncWarehouseFromCloud();
+      });
+    } else {
+      syncWarehouseFromCloud();
     }
   });
 
@@ -2981,7 +3606,6 @@
   });
 
   // ==================== ФОНОВЫЙ ПОИСК НАЗВАНИЯ (OPEN FOOD FACTS + GEMINI) ====================
-  var STORAGE_WH_LOOKUP_CACHE_KEY = "ipad_kassa_wh_lookup_cache_v1";
   var activeLookupReqId = 0;
   var draftLookupTimer = null;
 
@@ -2998,11 +3622,11 @@
 
   function saveLookupCache(cacheObj) {
     try {
-      var keys = Object.keys(cacheObj);
-      if (keys.length > 150) {
-        keys.slice(0, keys.length - 120).forEach(function (k) { delete cacheObj[k]; });
+      var keys = Object.keys(cacheObj || {});
+      if (keys.length > 40) {
+        keys.slice(0, keys.length - 40).forEach(function (k) { delete cacheObj[k]; });
       }
-      localStorage.setItem(STORAGE_WH_LOOKUP_CACHE_KEY, JSON.stringify(cacheObj));
+      safeStorageSet(STORAGE_WH_LOOKUP_CACHE_KEY, JSON.stringify(cacheObj));
     } catch (e) {}
   }
 
@@ -3497,9 +4121,23 @@
   }
 
   function compressImageFile(file, maxSide, quality) {
-    // На Android/Samsung (12MP–200MP) createImageBitmap работает нативно и без перегрузки памяти
+    // На смартфонах с камерой 50–200 МП уменьшаем изображение на этапе декодирования,
+    // чтобы не перегружать RAM (с fallback на обычный createImageBitmap и ObjectURL для iOS Safari)
     if (typeof window.createImageBitmap === "function") {
-      return window.createImageBitmap(file)
+      var decodePromise;
+      try {
+        decodePromise = window.createImageBitmap(file, {
+          resizeWidth: 1000,
+          resizeQuality: "medium"
+        });
+      } catch (syncErr) {
+        decodePromise = Promise.reject(syncErr);
+      }
+
+      return decodePromise
+        .catch(function () {
+          return window.createImageBitmap(file);
+        })
         .then(function (bitmap) {
           try {
             var res = drawSourceToJpeg(bitmap, bitmap.width, bitmap.height, maxSide, quality);
@@ -4635,6 +5273,8 @@
   populateBoxesDropdown();
   populateDropdowns();
   resetForm(false);
+  updatePendingUI();
+  updateTrashCountUI();
   renderWarehouseTable();
   if (window.KASSA_AUTH && window.KASSA_AUTH.whenAuthenticated) {
     window.KASSA_AUTH.whenAuthenticated(function () {

@@ -1528,6 +1528,14 @@
           : "");
     }
 
+    lastOrdersFilteredSnapshot = {
+      rows: filtered.slice(),
+      numMap: numMap,
+      ordersCount: sumOrdersCount,
+      totalQty: sumTotalQty,
+      totalMoney: sumTotalMoney
+    };
+
     if (!filtered.length) {
       ordersTableBody.innerHTML =
         '<tr><td colspan="10" class="empty-state">Заказы не найдены. Измените фильтр или добавьте заказ выше.</td></tr>';
@@ -1713,7 +1721,17 @@
 
     var delId = e.target && e.target.getAttribute("data-ord-del");
     if (delId) {
-      if (!confirm("Удалить этот заказ?")) return;
+      var removedOrder = null;
+      for (var di = 0; di < orders.length; di++) {
+        if (orders[di].id === delId) {
+          removedOrder = orders[di];
+          break;
+        }
+      }
+      if (!removedOrder) return;
+      if (ordersTrashStore) {
+        ordersTrashStore.push(removedOrder);
+      }
       orders = orders.filter(function (item) { return item.id !== delId; });
       saveOrders();
       checkDuplicatePhone();
@@ -1723,6 +1741,252 @@
       syncOrdersToGoogleSheets();
     }
   });
+
+  // ==================== КОРЗИНА УДАЛЁННЫХ ЗАКАЗОВ + UNDO ====================
+  var lastOrdersFilteredSnapshot = {
+    rows: [],
+    numMap: {},
+    ordersCount: 0,
+    totalQty: 0,
+    totalMoney: 0
+  };
+
+  var ordersTrashStore =
+    window.KASSA_TRASH && window.KASSA_TRASH.createStore
+      ? window.KASSA_TRASH.createStore({
+          storageKey: "ipad_kassa_orders_trash_v1",
+          maxItems: 25,
+          title: "🗑 Корзина удалённых заказов",
+          countElId: "ordersTrashCount",
+          openBtnId: "ordersOpenTrashBtn",
+          getLabel: function (o) {
+            return (o.phone || "Заказ") + " · " + formatDisplayDate(o.deliveryDate);
+          },
+          getMetaHtml: function (o) {
+            return (
+              escapeHtml(getOrderGiftsSummaryText(o)) +
+              " · <strong>" + escapeHtml(formatMoney(o.total)) + "</strong>" +
+              (o.warehouse ? " · " + escapeHtml(o.warehouse) : "")
+            );
+          },
+          onRestore: function (restored) {
+            if (!restored || !restored.id) return;
+            var exists = false;
+            for (var i = 0; i < orders.length; i++) {
+              if (orders[i].id === restored.id) { exists = true; break; }
+            }
+            if (!exists) {
+              orders.push(restored);
+            }
+            saveOrders();
+            checkDuplicatePhone();
+            renderOrdersTable();
+            renderGiftsDashboard();
+            cloudFetch("gift_orders", "POST", mapOrderToCloud(restored)).catch(function () {});
+            syncOrdersToGoogleSheets();
+          }
+        })
+      : null;
+
+  // ==================== ОТПРАВКА ОТЧЁТА ПО ЗАКАЗАМ В WHATSAPP (PDF) ====================
+  var ordersShareWhatsappPdfBtn = document.getElementById("ordersShareWhatsappPdfBtn");
+
+  function resolveOrdersReportPeriod(rows) {
+    if (orderFilterDateIso) {
+      return { from: orderFilterDateIso, to: orderFilterDateIso };
+    }
+    var minD = "";
+    var maxD = "";
+    for (var i = 0; i < (rows || []).length; i++) {
+      var d = String(rows[i].deliveryDate || "").trim();
+      if (!d) continue;
+      if (!minD || d < minD) minD = d;
+      if (!maxD || d > maxD) maxD = d;
+    }
+    var today = toIsoDate(new Date());
+    return { from: minD || today, to: maxD || today };
+  }
+
+  function buildOrdersPdfFiltersText() {
+    var parts = [];
+    if (orderFilterDateIso) parts.push("Дата: " + formatDisplayDate(orderFilterDateIso));
+    var fGift = orderFilterGiftSelect ? orderFilterGiftSelect.value : "ALL";
+    var fExec = orderFilterExecutorSelect ? orderFilterExecutorSelect.value : "ALL";
+    var fSt = orderFilterStatusSelect ? orderFilterStatusSelect.value : "all";
+    var fWh = orderFilterWarehouseSelect ? orderFilterWarehouseSelect.value : "ALL";
+    var q = orderSearchInput ? String(orderSearchInput.value || "").trim() : "";
+    if (fGift && fGift.toUpperCase() !== "ALL") parts.push("Подарок: " + fGift);
+    if (fExec && fExec.toUpperCase() !== "ALL") parts.push("Исполнитель: " + fExec);
+    if (fSt && fSt.toUpperCase() !== "ALL") parts.push("Статус: " + fSt);
+    if (fWh && fWh.toUpperCase() !== "ALL") parts.push("Склад: " + fWh);
+    if (q) parts.push("Поиск: «" + q + "»");
+    return parts.length ? parts.join(" · ") : "Все заказы (без фильтров)";
+  }
+
+  function buildOrdersPdfReportNode(snap, period) {
+    var rows = snap.rows || [];
+    var numMap = snap.numMap || {};
+    var fromTxt = formatDisplayDate(period.from);
+    var toTxt = formatDisplayDate(period.to);
+
+    var root = document.createElement("div");
+    root.style.cssText =
+      "width: 100%; background: #ffffff; color: #2d1e17; " +
+      "font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; " +
+      "font-size: 11px; line-height: 1.35; box-sizing: border-box; padding: 2px;";
+
+    var rowsHtml = "";
+    for (var i = 0; i < rows.length; i++) {
+      var o = rows[i];
+      var ordNum = numMap[o.id] || (i + 1);
+      var qty = getOrderTotalQty(o);
+      var normSt = normalizeStatus(o.status);
+      var giftsTxt = getOrderGiftsSummaryText(o);
+      rowsHtml +=
+        '<tr style="page-break-inside: avoid; break-inside: avoid;">' +
+          '<td style="border:1px solid #e2dbd0;padding:5px 6px;text-align:center;white-space:nowrap;">' + ordNum + "</td>" +
+          '<td style="border:1px solid #e2dbd0;padding:5px 6px;white-space:nowrap;">' + escapeHtml(formatDisplayDate(o.deliveryDate)) + "</td>" +
+          '<td style="border:1px solid #e2dbd0;padding:5px 6px;white-space:nowrap;">' +
+            "<strong>" + escapeHtml(o.phone || "—") + "</strong>" +
+            (o.orderType ? '<div style="font-size:9.5px;color:#685449;">' + escapeHtml(o.orderType) + "</div>" : "") +
+          "</td>" +
+          '<td style="border:1px solid #e2dbd0;padding:5px 6px;">' +
+            escapeHtml(giftsTxt) +
+            (o.comment ? '<div style="font-size:9.5px;color:#685449;margin-top:2px;">' + escapeHtml(o.comment) + "</div>" : "") +
+          "</td>" +
+          '<td style="border:1px solid #e2dbd0;padding:5px 6px;text-align:right;white-space:nowrap;">' + formatPlainNumber(qty) + " шт.</td>" +
+          '<td style="border:1px solid #e2dbd0;padding:5px 6px;text-align:right;font-weight:700;white-space:nowrap;">' + escapeHtml(formatMoney(o.total)) + "</td>" +
+          '<td style="border:1px solid #e2dbd0;padding:5px 6px;white-space:nowrap;">' +
+            escapeHtml(normSt) +
+            (o.warehouse ? '<div style="font-size:9.5px;color:#685449;">' + escapeHtml(o.warehouse) + "</div>" : "") +
+          "</td>" +
+        "</tr>";
+    }
+
+    root.innerHTML =
+      '<div style="border-bottom: 2px solid #1b5e20; padding-bottom: 8px; margin-bottom: 10px;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;">' +
+          '<div style="font-size:17px;font-weight:800;color:#1b5e20;">Sladosty Evropa — Отчёт по заказам</div>' +
+          '<div style="font-size:11px;color:#685449;white-space:nowrap;">Период: с ' + escapeHtml(fromTxt) + " по " + escapeHtml(toTxt) + "</div>" +
+        "</div>" +
+        '<div style="font-size:10.5px;color:#685449;margin-top:4px;">Фильтры: ' + escapeHtml(buildOrdersPdfFiltersText()) + "</div>" +
+      "</div>" +
+      '<div style="display:flex;gap:8px;margin-bottom:10px;">' +
+        '<div style="flex:1;background:#eef8ff;border:1px solid #bae6fd;border-radius:8px;padding:7px 10px;">' +
+          '<div style="font-size:9.5px;color:#0c4a6e;text-transform:uppercase;font-weight:700;">Заказов</div>' +
+          '<div style="font-size:14px;font-weight:800;color:#0c4a6e;">' + formatPlainNumber(snap.ordersCount) + "</div>" +
+        "</div>" +
+        '<div style="flex:1;background:#fff9eb;border:1px solid #fcd34d;border-radius:8px;padding:7px 10px;">' +
+          '<div style="font-size:9.5px;color:#92400e;text-transform:uppercase;font-weight:700;">Всего подарков</div>' +
+          '<div style="font-size:14px;font-weight:800;color:#92400e;">' + formatPlainNumber(snap.totalQty) + " шт.</div>" +
+        "</div>" +
+        '<div style="flex:1;background:#f0fae8;border:1px solid #9bd96e;border-radius:8px;padding:7px 10px;">' +
+          '<div style="font-size:9.5px;color:#1b5e20;text-transform:uppercase;font-weight:700;">Итого сумма</div>' +
+          '<div style="font-size:14px;font-weight:800;color:#1b5e20;white-space:nowrap;">' + escapeHtml(formatMoney(snap.totalMoney)) + "</div>" +
+        "</div>" +
+      "</div>" +
+      '<table style="width:100%;border-collapse:collapse;font-size:10.5px;">' +
+        "<thead>" +
+          '<tr style="background:#1b5e20;color:#ffffff;">' +
+            '<th style="border:1px solid #1b5e20;padding:6px;text-align:center;width:30px;">№</th>' +
+            '<th style="border:1px solid #1b5e20;padding:6px;text-align:left;white-space:nowrap;">Дата</th>' +
+            '<th style="border:1px solid #1b5e20;padding:6px;text-align:left;">Телефон / Исп.</th>' +
+            '<th style="border:1px solid #1b5e20;padding:6px;text-align:left;">Подарки / Комментарий</th>' +
+            '<th style="border:1px solid #1b5e20;padding:6px;text-align:right;white-space:nowrap;">Кол-во</th>' +
+            '<th style="border:1px solid #1b5e20;padding:6px;text-align:right;white-space:nowrap;">Сумма</th>' +
+            '<th style="border:1px solid #1b5e20;padding:6px;text-align:left;">Статус / Склад</th>' +
+          "</tr>" +
+        "</thead>" +
+        "<tbody>" + rowsHtml + "</tbody>" +
+      "</table>";
+
+    return root;
+  }
+
+  function downloadBlobPdf(blob, fileName) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      try { document.body.removeChild(a); } catch (e) {}
+      try { URL.revokeObjectURL(url); } catch (e) {}
+    }, 1500);
+  }
+
+  function shareOrdersPdfToWhatsapp() {
+    if (typeof window.html2pdf !== "function") {
+      alert("Библиотека PDF ещё загружается. Попробуйте через пару секунд.");
+      return;
+    }
+    var snap = lastOrdersFilteredSnapshot;
+    if (!snap || !snap.rows || !snap.rows.length) {
+      alert("Нет заказов по текущему фильтру для выгрузки в PDF.");
+      return;
+    }
+
+    var origText = ordersShareWhatsappPdfBtn ? ordersShareWhatsappPdfBtn.textContent : "";
+    if (ordersShareWhatsappPdfBtn) {
+      ordersShareWhatsappPdfBtn.disabled = true;
+      ordersShareWhatsappPdfBtn.textContent = "Готовлю PDF...";
+    }
+
+    var period = resolveOrdersReportPeriod(snap.rows);
+    var fileName = "Заказы_с_" + formatDisplayDate(period.from) + "_по_" + formatDisplayDate(period.to) + ".pdf";
+    var reportEl = buildOrdersPdfReportNode(snap, period);
+
+    var opts = {
+      margin: [8, 8, 8, 8],
+      filename: fileName,
+      image: { type: "jpeg", quality: 0.95 },
+      html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0, backgroundColor: "#ffffff" },
+      jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+      pagebreak: { mode: ["css", "legacy"] }
+    };
+
+    window
+      .html2pdf()
+      .set(opts)
+      .from(reportEl)
+      .outputPdf("blob")
+      .then(function (pdfBlob) {
+        var shared = false;
+        try {
+          if (typeof File === "function" && navigator.share) {
+            var file = new File([pdfBlob], fileName, { type: "application/pdf" });
+            if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+              shared = true;
+              return navigator.share({
+                files: [file],
+                title: "Отчёт по заказам Sladosty Evropa",
+                text: "Заказы с " + formatDisplayDate(period.from) + " по " + formatDisplayDate(period.to)
+              }).catch(function (err) {
+                if (err && err.name === "AbortError") return;
+                downloadBlobPdf(pdfBlob, fileName);
+              });
+            }
+          }
+        } catch (e) {}
+        if (!shared) {
+          downloadBlobPdf(pdfBlob, fileName);
+        }
+      })
+      .catch(function (err) {
+        alert("Не удалось сформировать PDF: " + (err && err.message ? err.message : "ошибка"));
+      })
+      .then(function () {
+        if (ordersShareWhatsappPdfBtn) {
+          ordersShareWhatsappPdfBtn.disabled = false;
+          ordersShareWhatsappPdfBtn.textContent = origText;
+        }
+      });
+  }
+
+  if (ordersShareWhatsappPdfBtn) {
+    ordersShareWhatsappPdfBtn.addEventListener("click", shareOrdersPdfToWhatsapp);
+  }
 
   if (syncOrdersSheetBtn) {
     syncOrdersSheetBtn.addEventListener("click", function () {

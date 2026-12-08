@@ -3559,11 +3559,49 @@ body.view-mobile .wh-ai-dup-meta {
 }
 
 .doc-status-select {
-  height: 32px !important;
-  min-height: 32px !important;
+  height: 34px !important;
+  min-height: 34px !important;
+  min-width: 172px !important;
+  width: 100%;
   font-size: 12.5px !important;
   font-weight: 700;
-  padding: 0 24px 0 8px !important;
+  padding: 0 28px 0 10px !important;
+  white-space: nowrap;
+}
+
+.doc-proxy-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.85fr) minmax(150px, 0.85fr) minmax(220px, 1.5fr);
+  gap: 10px;
+  margin-top: 8px;
+}
+
+/* Плавающая кнопка «Наверх / Ввод» */
+.scroll-top-fab {
+  position: fixed;
+  right: 18px;
+  bottom: 20px;
+  z-index: 80;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  padding: 10px 15px;
+  background: var(--brand-green-dark);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(27, 94, 32, 0.34);
+  transition: transform 0.14s ease, opacity 0.16s ease, background 0.14s ease;
+  white-space: nowrap;
+}
+
+.scroll-top-fab:hover {
+  background: #144a18;
+  transform: translateY(-2px);
+}
+
+.scroll-top-fab:active {
+  transform: scale(0.96);
 }
 
 .doc-row-draft { background: #f8fafc; }
@@ -4047,7 +4085,8 @@ body.view-tablet .wh-qty-grid {
 
 body.view-tablet .wh-barcodes-grid,
 body.view-tablet .wh-out-grid,
-body.view-tablet .doc-buyer-grid {
+body.view-tablet .doc-buyer-grid,
+body.view-tablet .doc-proxy-row {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
@@ -4189,6 +4228,7 @@ body.view-mobile .wh-out-grid,
 body.view-mobile .wh-qty-grid,
 body.view-mobile .wh-barcodes-grid,
 body.view-mobile .doc-buyer-grid,
+body.view-mobile .doc-proxy-row,
 body.view-mobile .doc-item-row,
 body.view-mobile .doc-seller-3col,
 body.view-mobile .terminal-grid,
@@ -4368,6 +4408,14 @@ body.view-mobile .wh-undo-toast {
   max-width: none;
   padding: 10px 12px;
   gap: 10px;
+}
+
+body.view-mobile .scroll-top-fab {
+  right: 12px;
+  bottom: 14px;
+  padding: 8px 12px;
+  font-size: 12px;
+  opacity: 0.94;
 }
 
 body.view-mobile .list-add-row,

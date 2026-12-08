@@ -217,6 +217,111 @@ function doPost(e) {
         .setMimeType(ContentService.MimeType.JSON);
     }
 
+    // 1.7 Выгрузка реестра документов на отдельный лист "Документы"
+    if (payload.type === "documents" || Array.isArray(payload.documents)) {
+      var docsList = payload.documents || [];
+      var docsSum = payload.summary || {};
+      var docSheet = ss.getSheetByName("Документы");
+      if (!docSheet) {
+        docSheet = ss.insertSheet("Документы");
+      }
+
+      docSheet.clearContents();
+      docSheet.clearFormats();
+
+      var docHeaders = [
+        "№",
+        "Дата счёта",
+        "Дата накладной",
+        "Компания (Покупатель)",
+        "БИН / ИИН",
+        "Телефон",
+        "Адрес",
+        "Позиции",
+        "Кол-во",
+        "Сумма (₸)",
+        "Статус",
+        "ЭСФ",
+        "Доверенность",
+        "Примечание"
+      ];
+
+      var docData = [docHeaders];
+      var docRowColors = [];
+
+      for (var d = 0; d < docsList.length; d++) {
+        var doc = docsList[d];
+        docData.push([
+          Number(doc.docNumber) || (d + 1),
+          doc.invoiceDate || "",
+          doc.waybillDate || "",
+          doc.buyerName || "",
+          String(doc.buyerBin || ""),
+          String(doc.buyerPhone || ""),
+          doc.buyerAddress || "",
+          doc.itemsText || "",
+          Number(doc.totalQty) || 0,
+          Number(doc.totalSum) || 0,
+          doc.status || "",
+          doc.esfStatus || "",
+          doc.proxyText || "",
+          doc.comment || ""
+        ]);
+
+        var dBg = "#ffffff";
+        if (doc.status === "Оплачен" || doc.status === "Документы выданы") dBg = "#f0faf2";
+        else if (doc.status === "Счёт выставлен") dBg = "#eef8ff";
+        else if (doc.status === "Черновик") dBg = "#f8fafc";
+        var dBgArr = [];
+        for (var dc = 0; dc < docHeaders.length; dc++) dBgArr.push(dBg);
+        docRowColors.push(dBgArr);
+      }
+
+      if (docsList.length > 0) {
+        docData.push([
+          "",
+          "ИТОГО (" + docsList.length + " док.)",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          Number(docsSum.totalQty) || 0,
+          Number(docsSum.totalSum) || 0,
+          "",
+          "",
+          "",
+          ""
+        ]);
+      }
+
+      docSheet.getRange(1, 1, docData.length, docHeaders.length).setValues(docData);
+
+      var docHeadRange = docSheet.getRange(1, 1, 1, docHeaders.length);
+      docHeadRange.setFontWeight("bold");
+      docHeadRange.setBackground("#1b5e20");
+      docHeadRange.setFontColor("#ffffff");
+      docSheet.setFrozenRows(1);
+
+      if (docRowColors.length > 0) {
+        docSheet.getRange(2, 1, docRowColors.length, docHeaders.length).setBackgrounds(docRowColors);
+        // БИН/ИИН и телефон как текст
+        docSheet.getRange(2, 5, docRowColors.length, 2).setNumberFormat("@");
+      }
+
+      if (docsList.length > 0) {
+        var docTotalRowIdx = docsList.length + 2;
+        var docTotalRange = docSheet.getRange(docTotalRowIdx, 1, 1, docHeaders.length);
+        docTotalRange.setFontWeight("bold");
+        docTotalRange.setBackground("#f3efe6");
+      }
+
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: true, sheet: "Документы", count: docsList.length }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
     // 2. Выгрузка кассового журнала на лист "Журнал"
     var rows = payload.rows || [];
     var sheet = ss.getSheetByName("Журнал") || ss.getSheets()[0];

@@ -1932,7 +1932,18 @@
 
     if (btn.classList.contains("row-delete-btn")) {
       if (!verifyOwnerPin()) return;
-      if (!confirm("Удалить эту запись из журнала?")) return;
+      var removedItem = null;
+      for (var ri = 0; ri < entries.length; ri++) {
+        if (entries[ri].id === id) {
+          removedItem = entries[ri];
+          break;
+        }
+      }
+      if (!removedItem) return;
+
+      if (journalTrashStore) {
+        journalTrashStore.push(removedItem);
+      }
 
       entries = entries.filter(function (item) {
         return item.id !== id;
@@ -2281,6 +2292,263 @@
     window.addEventListener("orientationchange", onViewportChange);
     applyViewMode(currentMode);
   })();
+
+  // Плавающая кнопка «↑ Наверх / Ввод» при прокрутке (> 300px)
+  (function initScrollTopFab() {
+    var fab = document.getElementById("scrollToTopBtn");
+    if (!fab) return;
+
+    function updateFabVisibility() {
+      var y = window.pageYOffset || document.documentElement.scrollTop || 0;
+      fab.classList.toggle("hidden", y <= 300);
+    }
+
+    fab.addEventListener("click", function () {
+      var activePanel = document.querySelector(".tab-panel.active");
+      if (activePanel && typeof activePanel.scrollIntoView === "function") {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else {
+        window.scrollTo(0, 0);
+      }
+    });
+
+    window.addEventListener("scroll", updateFabVisibility, { passive: true });
+    updateFabVisibility();
+  })();
+
+  // Единый менеджер «Корзины» и 7-секундной Undo-плашки для Журнала, Заказов и Документов
+  window.KASSA_TRASH = (function () {
+    var modal = document.getElementById("globalTrashModal");
+    var titleEl = document.getElementById("globalTrashTitle");
+    var listEl = document.getElementById("globalTrashList");
+    var closeBtn = document.getElementById("globalTrashCloseBtn");
+    var doneBtn = document.getElementById("globalTrashDoneBtn");
+    var clearBtn = document.getElementById("globalTrashClearBtn");
+
+    var toast = document.getElementById("globalUndoToast");
+    var toastText = document.getElementById("globalUndoToastText");
+    var toastBtn = document.getElementById("globalUndoToastBtn");
+    var toastCloseBtn = document.getElementById("globalUndoToastCloseBtn");
+
+    var activeStore = null;
+    var activeToastStore = null;
+    var activeToastId = null;
+    var toastTimer = null;
+
+    function esc(str) {
+      return String(str === undefined || str === null ? "" : str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function fmtTs(ts) {
+      var d = new Date(Number(ts) || Date.now());
+      var dd = d.getDate() < 10 ? "0" + d.getDate() : String(d.getDate());
+      var mm = d.getMonth() + 1 < 10 ? "0" + (d.getMonth() + 1) : String(d.getMonth() + 1);
+      var hh = d.getHours() < 10 ? "0" + d.getHours() : String(d.getHours());
+      var mi = d.getMinutes() < 10 ? "0" + d.getMinutes() : String(d.getMinutes());
+      return dd + "." + mm + "." + d.getFullYear() + " " + hh + ":" + mi;
+    }
+
+    function hideToast() {
+      if (toastTimer) {
+        clearTimeout(toastTimer);
+        toastTimer = null;
+      }
+      activeToastStore = null;
+      activeToastId = null;
+      if (toast) toast.classList.add("hidden");
+    }
+
+    function showToast(store, itemId, label) {
+      if (!toast || !toastText) return;
+      if (toastTimer) clearTimeout(toastTimer);
+      activeToastStore = store;
+      activeToastId = itemId;
+      var txt = String(label || "Запись");
+      if (txt.length > 42) txt = txt.slice(0, 42) + "…";
+      toastText.textContent = "Удалено: «" + txt + "»";
+      toast.classList.remove("hidden");
+      toastTimer = setTimeout(hideToast, 7000);
+    }
+
+    function closeModal() {
+      if (modal) modal.classList.add("hidden");
+      activeStore = null;
+    }
+
+    function renderModalForStore(store) {
+      if (!listEl || !store) return;
+      if (titleEl) titleEl.textContent = store.title || "🗑 Корзина удалённых записей";
+      var items = store.getItems();
+      if (!items.length) {
+        listEl.innerHTML = '<div class="muted-text" style="padding: 16px 4px; text-align: center;">Корзина пуста.</div>';
+        if (clearBtn) clearBtn.disabled = true;
+        return;
+      }
+      if (clearBtn) clearBtn.disabled = false;
+      var html = "";
+      for (var i = 0; i < items.length; i++) {
+        var rec = items[i];
+        if (!rec || !rec.data) continue;
+        var itemId = String(rec.id || "");
+        var lbl = store.getLabel ? store.getLabel(rec.data) : itemId;
+        var meta = store.getMetaHtml ? store.getMetaHtml(rec.data) : "";
+        html +=
+          '<div class="wh-trash-item">' +
+            '<div class="wh-trash-item-info">' +
+              '<div class="wh-trash-item-title">' + esc(lbl) + "</div>" +
+              '<div class="wh-trash-item-meta">' +
+                (meta ? meta + "<br>" : "") +
+                "Удалено: " + esc(fmtTs(rec.deletedAt)) +
+              "</div>" +
+            "</div>" +
+            '<button type="button" class="btn btn-secondary btn-compact" data-global-trash-restore="' + esc(itemId) + '">Восстановить</button>' +
+          "</div>";
+      }
+      listEl.innerHTML = html;
+    }
+
+    if (closeBtn) closeBtn.addEventListener("click", closeModal);
+    if (doneBtn) doneBtn.addEventListener("click", closeModal);
+    if (modal) {
+      modal.addEventListener("click", function (e) {
+        if (e.target === modal) closeModal();
+      });
+    }
+    if (listEl) {
+      listEl.addEventListener("click", function (e) {
+        var btn = e.target && e.target.closest("[data-global-trash-restore]");
+        if (!btn || !activeStore) return;
+        activeStore.restore(btn.getAttribute("data-global-trash-restore"));
+      });
+    }
+    if (clearBtn) {
+      clearBtn.addEventListener("click", function () {
+        if (!activeStore) return;
+        if (!activeStore.getItems().length) return;
+        if (!confirm("Очистить корзину? Удалённые записи больше нельзя будет восстановить.")) return;
+        activeStore.clear();
+        renderModalForStore(activeStore);
+      });
+    }
+    if (toastBtn) {
+      toastBtn.addEventListener("click", function () {
+        if (activeToastStore && activeToastId) {
+          activeToastStore.restore(activeToastId);
+        }
+      });
+    }
+    if (toastCloseBtn) toastCloseBtn.addEventListener("click", hideToast);
+
+    function createStore(cfg) {
+      var storageKey = cfg.storageKey;
+      var maxItems = cfg.maxItems || 25;
+      var countEl = cfg.countElId ? document.getElementById(cfg.countElId) : null;
+      var openBtn = cfg.openBtnId ? document.getElementById(cfg.openBtnId) : null;
+      var items = [];
+
+      try {
+        var raw = localStorage.getItem(storageKey);
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) items = parsed;
+        }
+      } catch (e) {}
+
+      function persist() {
+        if (items.length > maxItems) items = items.slice(0, maxItems);
+        try { localStorage.setItem(storageKey, JSON.stringify(items)); } catch (e) {}
+        if (countEl) countEl.textContent = String(items.length);
+      }
+
+      if (countEl) countEl.textContent = String(items.length);
+
+      var store = {
+        title: cfg.title || "🗑 Корзина",
+        getLabel: cfg.getLabel,
+        getMetaHtml: cfg.getMetaHtml,
+        getItems: function () { return items; },
+        push: function (entryObj) {
+          if (!entryObj) return;
+          var copy = JSON.parse(JSON.stringify(entryObj));
+          var recId = String(copy.id || ("tr_" + Date.now()));
+          items.unshift({ id: recId, deletedAt: Date.now(), data: copy });
+          persist();
+          showToast(store, recId, cfg.getLabel ? cfg.getLabel(copy) : recId);
+        },
+        restore: function (recId) {
+          var idx = -1;
+          for (var i = 0; i < items.length; i++) {
+            if (items[i] && String(items[i].id) === String(recId)) { idx = i; break; }
+          }
+          if (idx === -1) return;
+          var rec = items[idx];
+          items.splice(idx, 1);
+          persist();
+          if (cfg.onRestore) cfg.onRestore(rec.data);
+          if (activeToastStore === store && String(activeToastId) === String(recId)) {
+            hideToast();
+          }
+          if (activeStore === store && modal && !modal.classList.contains("hidden")) {
+            renderModalForStore(store);
+          }
+        },
+        clear: function () {
+          items = [];
+          persist();
+          if (activeToastStore === store) hideToast();
+        },
+        open: function () {
+          activeStore = store;
+          renderModalForStore(store);
+          if (modal) modal.classList.remove("hidden");
+        }
+      };
+
+      if (openBtn) {
+        openBtn.addEventListener("click", function () {
+          store.open();
+        });
+      }
+
+      return store;
+    }
+
+    return { createStore: createStore };
+  })();
+
+  var journalTrashStore = window.KASSA_TRASH.createStore({
+    storageKey: "ipad_kassa_journal_trash_v1",
+    maxItems: 25,
+    title: "🗑 Корзина удалённых смен (Журнал)",
+    countElId: "journalTrashCount",
+    openBtnId: "journalOpenTrashBtn",
+    getLabel: function (item) {
+      return "Смена " + formatDisplayDate(item.date) + " · " + (item.cashier || "Кассир");
+    },
+    getMetaHtml: function (item) {
+      return "Выручка: <strong>" + formatMoney(item.total) + "</strong> · Нал: " + formatMoney(item.cash) + " · Безнал: " + formatMoney(item.cardTotal);
+    },
+    onRestore: function (restored) {
+      if (!restored || !restored.id) return;
+      var exists = false;
+      for (var i = 0; i < entries.length; i++) {
+        if (entries[i].id === restored.id) { exists = true; break; }
+      }
+      if (!exists) {
+        entries.push(restored);
+      }
+      saveEntries();
+      cloudUpsertEntry(restored);
+      syncToGoogleSheets();
+      renderJournal();
+      updateLiveCalculation();
+      checkDuplicateDate();
+    }
+  });
 
   // Инициализация
   initDatePicker();

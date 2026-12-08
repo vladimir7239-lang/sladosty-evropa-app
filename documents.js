@@ -54,6 +54,9 @@
   var docBuyerPhoneInput = document.getElementById("docBuyerPhoneInput");
   var docBuyerAddressInput = document.getElementById("docBuyerAddressInput");
   var docCommentInput = document.getElementById("docCommentInput");
+  var docProxyNumberInput = document.getElementById("docProxyNumberInput");
+  var docProxyDateInput = document.getElementById("docProxyDateInput");
+  var docProxyIssuedInput = document.getElementById("docProxyIssuedInput");
 
   var docAddItemBtn = document.getElementById("docAddItemBtn");
   var docItemsContainer = document.getElementById("docItemsContainer");
@@ -66,6 +69,9 @@
   var docSearchInput = document.getElementById("docSearchInput");
   var docFilterStatusSelect = document.getElementById("docFilterStatusSelect");
   var docFilterEsfSelect = document.getElementById("docFilterEsfSelect");
+  var docSyncSheetBtn = document.getElementById("docSyncSheetBtn");
+  var docExportExcelBtn = document.getElementById("docExportExcelBtn");
+  var docExportBatchPdfBtn = document.getElementById("docExportBatchPdfBtn");
   var docResetFiltersBtn = document.getElementById("docResetFiltersBtn");
   var docTableBody = document.getElementById("docTableBody");
   var docTableFoot = document.getElementById("docTableFoot");
@@ -239,8 +245,11 @@
   }
 
   function saveDocs(skipCloud) {
-    localStorage.setItem(STORAGE_DOCS_KEY, JSON.stringify(docs));
-    if (!skipCloud) syncDocsToCloud();
+    try { localStorage.setItem(STORAGE_DOCS_KEY, JSON.stringify(docs)); } catch (e) {}
+    if (!skipCloud) {
+      syncDocsToCloud();
+      syncDocsToGoogleSheets(false);
+    }
   }
 
   function loadCloudConfig() {
@@ -516,6 +525,9 @@
     if (docBuyerPhoneInput) docBuyerPhoneInput.value = "";
     if (docBuyerAddressInput) docBuyerAddressInput.value = "";
     if (docCommentInput) docCommentInput.value = "";
+    if (docProxyNumberInput) docProxyNumberInput.value = "";
+    if (docProxyDateInput) docProxyDateInput.value = "";
+    if (docProxyIssuedInput) docProxyIssuedInput.value = "";
     if (docOcrStatus) {
       docOcrStatus.className = "doc-ocr-status";
       docOcrStatus.textContent = "Можно также вставить скрин через Ctrl+V";
@@ -574,6 +586,9 @@
       buyerAddress: String(docBuyerAddressInput.value || "").trim(),
       buyerPhone: String(docBuyerPhoneInput.value || "").trim(),
       comment: String(docCommentInput.value || "").trim(),
+      proxyNumber: docProxyNumberInput ? String(docProxyNumberInput.value || "").trim() : "",
+      proxyDate: docProxyDateInput ? String(docProxyDateInput.value || "").trim() : "",
+      proxyIssued: docProxyIssuedInput ? String(docProxyIssuedInput.value || "").trim() : "",
       items: items,
       totalQty: totalQty,
       totalSum: Math.round(totalSum * 100) / 100,
@@ -637,6 +652,41 @@
     return "doc-row-sent";
   }
 
+  function formatProxyText(doc) {
+    if (!doc) return "";
+    var parts = [];
+    if (doc.proxyNumber) parts.push("№ " + doc.proxyNumber);
+    if (doc.proxyDate) parts.push("от " + formatDisplayDate(doc.proxyDate));
+    var head = parts.join(" ");
+    if (doc.proxyIssued) {
+      return head ? (head + " (" + doc.proxyIssued + ")") : doc.proxyIssued;
+    }
+    return head;
+  }
+
+  function getFilteredDocs() {
+    var q = String(docSearchInput ? docSearchInput.value : "").trim().toLowerCase();
+    var fSt = docFilterStatusSelect ? docFilterStatusSelect.value : "ALL";
+    var fEsf = docFilterEsfSelect ? docFilterEsfSelect.value : "ALL";
+
+    var filtered = docs.filter(function (d) {
+      if (fSt !== "ALL" && d.status !== fSt) return false;
+      var curEsf = d.esfStatus || "Не выставлена";
+      if (fEsf !== "ALL" && curEsf !== fEsf) return false;
+      if (q) {
+        var itemsStr = (d.items || []).map(function (x) { return x.name; }).join(" ");
+        var hay = [d.docNumber, d.buyerName, d.buyerBin, d.buyerAddress, d.buyerPhone, d.comment, formatProxyText(d), itemsStr].join(" ").toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+
+    filtered.sort(function (x, y) {
+      return (Number(y.docNumber) || 0) - (Number(x.docNumber) || 0);
+    });
+    return filtered;
+  }
+
   function renderDocsTable() {
     var pendingSum = 0;
     var paidSum = 0;
@@ -655,25 +705,7 @@
     if (docKpiPaidSum) docKpiPaidSum.textContent = formatMoney(paidSum);
     if (docKpiAllSum) docKpiAllSum.textContent = formatMoney(allSum);
 
-    var q = String(docSearchInput ? docSearchInput.value : "").trim().toLowerCase();
-    var fSt = docFilterStatusSelect ? docFilterStatusSelect.value : "ALL";
-    var fEsf = docFilterEsfSelect ? docFilterEsfSelect.value : "ALL";
-
-    var filtered = docs.filter(function (d) {
-      if (fSt !== "ALL" && d.status !== fSt) return false;
-      var curEsf = d.esfStatus || "Не выставлена";
-      if (fEsf !== "ALL" && curEsf !== fEsf) return false;
-      if (q) {
-        var itemsStr = (d.items || []).map(function (x) { return x.name; }).join(" ");
-        var hay = [d.docNumber, d.buyerName, d.buyerBin, d.buyerAddress, d.buyerPhone, d.comment, itemsStr].join(" ").toLowerCase();
-        if (hay.indexOf(q) === -1) return false;
-      }
-      return true;
-    });
-
-    filtered.sort(function (x, y) {
-      return (Number(y.docNumber) || 0) - (Number(x.docNumber) || 0);
-    });
+    var filtered = getFilteredDocs();
 
     if (!filtered.length) {
       docTableBody.innerHTML =
@@ -820,6 +852,9 @@
       docBuyerPhoneInput.value = dEd.buyerPhone || "";
       docBuyerAddressInput.value = dEd.buyerAddress || "";
       docCommentInput.value = dEd.comment || "";
+      if (docProxyNumberInput) docProxyNumberInput.value = dEd.proxyNumber || "";
+      if (docProxyDateInput) docProxyDateInput.value = dEd.proxyDate || "";
+      if (docProxyIssuedInput) docProxyIssuedInput.value = dEd.proxyIssued || "";
       docItemsContainer.innerHTML = "";
       var its = dEd.items && dEd.items.length ? dEd.items : [{ name: "", unit: "шт.", qty: 1, price: 0 }];
       for (var k = 0; k < its.length; k++) createDocItemRow(its[k]);
@@ -833,12 +868,273 @@
     if (delId) {
       var dDel = findDocById(delId);
       if (!dDel) return;
-      if (!confirm("Удалить документ № " + dDel.docNumber + " («" + dDel.buyerName + "») из реестра?")) return;
+      if (docsTrashStore) {
+        docsTrashStore.push(dDel);
+      }
       docs = docs.filter(function (x) { return x.id !== delId; });
       saveDocs();
       renderDocsTable();
     }
   });
+
+  // ==================== КОРЗИНА ДОКУМЕНТОВ + UNDO ====================
+  var docsTrashStore =
+    window.KASSA_TRASH && window.KASSA_TRASH.createStore
+      ? window.KASSA_TRASH.createStore({
+          storageKey: "ipad_kassa_docs_trash_v1",
+          maxItems: 25,
+          title: "🗑 Корзина удалённых документов",
+          countElId: "docsTrashCount",
+          openBtnId: "docsOpenTrashBtn",
+          getLabel: function (d) {
+            return "№ " + (d.docNumber || "—") + " · " + (d.buyerName || "Компания");
+          },
+          getMetaHtml: function (d) {
+            return (
+              "Счёт от " + escapeHtml(formatDisplayDate(d.invoiceDate)) +
+              " · <strong>" + escapeHtml(formatMoney(d.totalSum)) + "</strong>" +
+              " · " + escapeHtml(d.status || "")
+            );
+          },
+          onRestore: function (restored) {
+            if (!restored || !restored.id) return;
+            var exists = false;
+            for (var i = 0; i < docs.length; i++) {
+              if (docs[i].id === restored.id) { exists = true; break; }
+            }
+            if (!exists) {
+              docs.push(restored);
+            }
+            saveDocs();
+            renderDocsTable();
+          }
+        })
+      : null;
+
+  // ==================== СИНХРОНИЗАЦИЯ С GOOGLE ТАБЛИЦЕЙ (ЛИСТ «ДОКУМЕНТЫ») ====================
+  var DEFAULT_GSHEETS_URL_DOCS =
+    "https://script.google.com/macros/s/AKfycbyNrvnSbqLyyq_i68fckBCd7zeJtfiAcSGoL5zcAh9AKUS9XKIFiM212iSfeuMpe0ya/exec";
+
+  function getDocsGoogleSheetsUrl() {
+    var inp = document.getElementById("googleSheetsUrlInput");
+    if (inp && String(inp.value || "").trim()) {
+      return String(inp.value || "").trim();
+    }
+    try {
+      var raw = localStorage.getItem("ipad_kassa_settings_v2");
+      if (raw) {
+        var st = JSON.parse(raw);
+        if (st && st.googleSheetsUrl) return String(st.googleSheetsUrl).trim();
+      }
+    } catch (e) {}
+    return DEFAULT_GSHEETS_URL_DOCS;
+  }
+
+  function syncDocsToGoogleSheets(manualTrigger) {
+    var url = getDocsGoogleSheetsUrl();
+    if (!url) return;
+    var origText = docSyncSheetBtn ? docSyncSheetBtn.textContent : "";
+    if (manualTrigger && docSyncSheetBtn) {
+      docSyncSheetBtn.disabled = true;
+      docSyncSheetBtn.textContent = "Отправка...";
+    }
+
+    var totalSum = 0;
+    var totalQty = 0;
+    var sorted = docs.slice().sort(function (x, y) {
+      return (Number(x.docNumber) || 0) - (Number(y.docNumber) || 0);
+    });
+    var rows = [];
+    for (var i = 0; i < sorted.length; i++) {
+      var d = sorted[i];
+      totalSum += parseNum(d.totalSum);
+      totalQty += parseNum(d.totalQty);
+      var itemsTxt = (d.items || [])
+        .map(function (it) { return it.name + " (" + it.qty + " " + (it.unit || "шт.") + " × " + it.price + " ₸)"; })
+        .join("; ");
+      rows.push({
+        docNumber: d.docNumber,
+        invoiceDate: formatDisplayDate(d.invoiceDate),
+        waybillDate: d.waybillDate ? formatDisplayDate(d.waybillDate) : "",
+        buyerName: d.buyerName || "",
+        buyerBin: d.buyerBin || "",
+        buyerPhone: d.buyerPhone || "",
+        buyerAddress: d.buyerAddress || "",
+        itemsText: itemsTxt,
+        totalQty: parseNum(d.totalQty),
+        totalSum: parseNum(d.totalSum),
+        status: d.status || "",
+        esfStatus: d.esfStatus || "Не выставлена",
+        proxyText: formatProxyText(d),
+        comment: d.comment || ""
+      });
+    }
+
+    fetch(url, {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        type: "documents",
+        documents: rows,
+        summary: { totalQty: totalQty, totalSum: Math.round(totalSum * 100) / 100 }
+      })
+    })
+      .then(function () {
+        if (manualTrigger && docSyncSheetBtn) {
+          docSyncSheetBtn.textContent = "Отправлено ✓";
+          setTimeout(function () {
+            docSyncSheetBtn.disabled = false;
+            docSyncSheetBtn.textContent = origText;
+          }, 1800);
+        }
+      })
+      .catch(function () {
+        if (manualTrigger && docSyncSheetBtn) {
+          docSyncSheetBtn.disabled = false;
+          docSyncSheetBtn.textContent = origText;
+        }
+      });
+  }
+
+  if (docSyncSheetBtn) {
+    docSyncSheetBtn.addEventListener("click", function () {
+      syncDocsToGoogleSheets(true);
+    });
+  }
+
+  // ==================== ВЫГРУЗКА РЕЕСТРА ДОКУМЕНТОВ (EXCEL + ПАКЕТНЫЙ PDF) ====================
+  function exportDocsToExcel() {
+    if (typeof window.XLSX === "undefined") {
+      alert("Библиотека Excel (SheetJS) ещё загружается. Попробуйте через пару секунд.");
+      return;
+    }
+    var list = getFilteredDocs();
+    if (!list.length) {
+      alert("Нет документов для выгрузки по текущему фильтру.");
+      return;
+    }
+
+    var aoa = [[
+      "№",
+      "Дата счёта",
+      "Дата накладной",
+      "Компания (Покупатель)",
+      "БИН / ИИН",
+      "Телефон",
+      "Адрес",
+      "Позиции",
+      "Кол-во",
+      "Сумма (₸)",
+      "Статус",
+      "ЭСФ",
+      "Доверенность",
+      "Примечание"
+    ]];
+
+    var sumQty = 0;
+    var sumMoney = 0;
+    for (var i = 0; i < list.length; i++) {
+      var d = list[i];
+      var q = parseNum(d.totalQty);
+      var s = parseNum(d.totalSum);
+      sumQty += q;
+      sumMoney += s;
+      var itemsTxt = (d.items || [])
+        .map(function (it) { return it.name + " (" + it.qty + " " + (it.unit || "шт.") + " × " + it.price + " ₸)"; })
+        .join("; ");
+      aoa.push([
+        Number(d.docNumber) || (i + 1),
+        formatDisplayDate(d.invoiceDate),
+        d.waybillDate ? formatDisplayDate(d.waybillDate) : "—",
+        d.buyerName || "",
+        String(d.buyerBin || ""),
+        String(d.buyerPhone || ""),
+        d.buyerAddress || "",
+        itemsTxt,
+        q,
+        s,
+        d.status || "",
+        d.esfStatus || "Не выставлена",
+        formatProxyText(d),
+        d.comment || ""
+      ]);
+    }
+    aoa.push(["", "ИТОГО (" + list.length + " док.)", "", "", "", "", "", "", sumQty, Math.round(sumMoney * 100) / 100, "", "", "", ""]);
+
+    var ws = window.XLSX.utils.aoa_to_sheet(aoa);
+    ws["!cols"] = [
+      { wch: 6 }, { wch: 12 }, { wch: 14 }, { wch: 28 }, { wch: 15 }, { wch: 16 },
+      { wch: 30 }, { wch: 34 }, { wch: 9 }, { wch: 14 }, { wch: 18 }, { wch: 16 }, { wch: 24 }, { wch: 22 }
+    ];
+    var wb = window.XLSX.utils.book_new();
+    window.XLSX.utils.book_append_sheet(wb, ws, "Документы");
+    var todayStr = formatDisplayDate(toIsoDate(new Date()));
+    window.XLSX.writeFile(wb, "Документы_реестр_" + todayStr + ".xlsx");
+  }
+
+  function exportDocsBatchPdf() {
+    if (typeof window.html2pdf !== "function") {
+      alert("Модуль PDF ещё загружается. Попробуйте через пару секунд.");
+      return;
+    }
+    var list = getFilteredDocs();
+    if (!list.length) {
+      alert("Нет документов для пакетной выгрузки по текущему фильтру.");
+      return;
+    }
+    if (list.length > 25 && !confirm("В выборке " + list.length + " документов. Сформировать единый PDF?")) {
+      return;
+    }
+
+    var origText = docExportBatchPdfBtn ? docExportBatchPdfBtn.textContent : "";
+    if (docExportBatchPdfBtn) {
+      docExportBatchPdfBtn.disabled = true;
+      docExportBatchPdfBtn.textContent = "PDF (" + list.length + ")...";
+    }
+
+    var todayStr = formatDisplayDate(toIsoDate(new Date()));
+    var fileName = "Счета_пакет_" + todayStr + ".pdf";
+
+    preloadStampAndSign()
+      .then(function () {
+        var container = document.createElement("div");
+        container.style.cssText = "width:100%;background:#ffffff;";
+        for (var i = 0; i < list.length; i++) {
+          var pageWrap = document.createElement("div");
+          if (i < list.length - 1) {
+            pageWrap.style.cssText = "page-break-after:always;break-after:page;";
+          }
+          pageWrap.appendChild(buildInvoiceNode(list[i]));
+          container.appendChild(pageWrap);
+        }
+        var opts = {
+          margin: [8, 10, 8, 10],
+          filename: fileName,
+          image: { type: "jpeg", quality: 0.96 },
+          html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0, backgroundColor: "#ffffff" },
+          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+          pagebreak: { mode: ["css", "legacy"] }
+        };
+        return window.html2pdf().set(opts).from(container).save();
+      })
+      .catch(function (err) {
+        alert("Не удалось сформировать пакетный PDF: " + (err && err.message ? err.message : "ошибка"));
+      })
+      .then(function () {
+        if (docExportBatchPdfBtn) {
+          docExportBatchPdfBtn.disabled = false;
+          docExportBatchPdfBtn.textContent = origText;
+        }
+      });
+  }
+
+  if (docExportExcelBtn) {
+    docExportExcelBtn.addEventListener("click", exportDocsToExcel);
+  }
+  if (docExportBatchPdfBtn) {
+    docExportBatchPdfBtn.addEventListener("click", exportDocsBatchPdf);
+  }
 
   // ==================== МОДАЛКА РЕКВИЗИТОВ ИП ====================
   function openSellerModal() {
@@ -1259,11 +1555,17 @@
           '<td style="width:48%;vertical-align:top;padding-left:16px;">' +
             '<div style="display:flex;align-items:flex-end;gap:6px;margin-bottom:14px;">' +
               '<span style="white-space:nowrap;">По доверенности</span>' +
-              '<span style="flex:1;border-bottom:1px solid #000;">&nbsp;</span>' +
+              '<span style="flex:1;border-bottom:1px solid #000;padding:0 4px;">' +
+                (doc.proxyNumber || doc.proxyDate
+                  ? escapeHtml((doc.proxyNumber ? "№ " + doc.proxyNumber : "") + (doc.proxyDate ? (doc.proxyNumber ? " от " : "от ") + formatDisplayDate(doc.proxyDate) : ""))
+                  : "&nbsp;") +
+              "</span>" +
             "</div>" +
             '<div style="display:flex;align-items:flex-end;gap:6px;margin-bottom:46px;">' +
               '<span style="white-space:nowrap;">выданной</span>' +
-              '<span style="flex:1;border-bottom:1px solid #000;">&nbsp;</span>' +
+              '<span style="flex:1;border-bottom:1px solid #000;padding:0 4px;">' +
+                (doc.proxyIssued ? escapeHtml(doc.proxyIssued) : "&nbsp;") +
+              "</span>" +
             "</div>" +
             '<div style="display:flex;align-items:flex-end;gap:6px;">' +
               '<span style="white-space:nowrap;">Запасы получил</span>' +

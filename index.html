@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261208_w1">
+  <link rel="stylesheet" href="styles.css?v=20261208_u1">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -423,6 +423,7 @@
             </div>
 
             <div class="journal-actions">
+              <button type="button" id="journalOpenTrashBtn" class="btn-ghost" title="Корзина удалённых записей журнала">🗑 Корзина (<span id="journalTrashCount">0</span>)</button>
               <button type="button" id="exportCsvBtn" class="btn-ghost">CSV (Excel)</button>
               <button type="button" id="printBtn" class="btn-ghost">Печать</button>
             </div>
@@ -616,8 +617,10 @@
                 <select id="orderFilterWarehouseSelect" class="ui-select compact-select" style="width: 135px;"></select>
               </div>
               <div class="journal-actions">
+                <button type="button" id="ordersShareWhatsappPdfBtn" class="btn btn-secondary btn-compact wh-wa-pdf-btn" title="Сформировать PDF по текущим отфильтрованным заказам и отправить в WhatsApp">Отправить в WhatsApp (PDF)</button>
                 <button type="button" id="syncOrdersSheetBtn" class="btn btn-secondary btn-compact" title="Выгрузить заказы на лист «Заказы» в Google Таблице">В Таблицу</button>
                 <button type="button" id="toolbarStatusColorsBtn" class="btn btn-secondary btn-compact">Цвета статусов</button>
+                <button type="button" id="ordersOpenTrashBtn" class="btn btn-secondary btn-compact wh-trash-btn" title="Корзина удалённых заказов">🗑 Корзина (<span id="ordersTrashCount">0</span>)</button>
               </div>
             </div>
 
@@ -1162,6 +1165,20 @@
                     <input type="text" id="docCommentInput" class="ui-input" placeholder="Срок, доставка, контактное лицо..." autocomplete="off">
                   </div>
                 </div>
+                <div class="doc-proxy-row">
+                  <div class="field-group">
+                    <label for="docProxyNumberInput">Доверенность № (для накладной З-2)</label>
+                    <input type="text" id="docProxyNumberInput" class="ui-input" placeholder="Напр. 15" autocomplete="off">
+                  </div>
+                  <div class="field-group">
+                    <label for="docProxyDateInput">Дата доверенности</label>
+                    <input type="date" id="docProxyDateInput" class="ui-input">
+                  </div>
+                  <div class="field-group">
+                    <label for="docProxyIssuedInput">Выдана (кем / Ф.И.О. получателя)</label>
+                    <input type="text" id="docProxyIssuedInput" class="ui-input" placeholder="Напр. ТОО «...» на Иванова И.И." autocomplete="off">
+                  </div>
+                </div>
               </div>
 
               <!-- Блок 2: Позиции счёта и накладной -->
@@ -1206,7 +1223,11 @@
                   <option value="Выставлена">ЭСФ: Выставлена</option>
                 </select>
               </div>
-              <div class="journal-actions">
+              <div class="journal-actions" style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+                <button type="button" id="docSyncSheetBtn" class="btn btn-secondary btn-compact wh-export-btn" title="Выгрузить реестр документов на лист «Документы» в Google Таблице">В Таблицу</button>
+                <button type="button" id="docExportExcelBtn" class="btn btn-secondary btn-compact wh-export-btn" title="Скачать реестр документов в Excel (.xlsx) по текущему фильтру">📥 Скачать все (Excel)</button>
+                <button type="button" id="docExportBatchPdfBtn" class="btn btn-secondary btn-compact wh-export-btn" title="Скачать все отфильтрованные счета единым многостраничным PDF">📄 Пакет PDF</button>
+                <button type="button" id="docsOpenTrashBtn" class="btn btn-secondary btn-compact wh-trash-btn" title="Корзина удалённых документов">🗑 Корзина (<span id="docsTrashCount">0</span>)</button>
                 <button type="button" id="docResetFiltersBtn" class="btn btn-secondary btn-compact">Сбросить фильтры</button>
               </div>
             </div>
@@ -1219,8 +1240,8 @@
                     <th>Компания (Покупатель)</th>
                     <th>Позиции</th>
                     <th class="num" style="width: 112px;">Сумма (₸)</th>
-                    <th style="width: 145px;">Статус</th>
-                    <th style="width: 155px;">ЭСФ (15 дн.)</th>
+                    <th style="min-width: 185px;">Статус</th>
+                    <th style="min-width: 175px;">ЭСФ (15 дн.)</th>
                     <th style="width: 235px; text-align: right;">Документы PDF / Действия</th>
                   </tr>
                 </thead>
@@ -1674,13 +1695,41 @@
     </div>
   </div>
 
+  <!-- ПЛАВАЮЩАЯ КНОПКА «НАВЕРХ / ВВОД» -->
+  <button type="button" id="scrollToTopBtn" class="scroll-top-fab hidden" title="Прокрутить наверх к форме ввода">↑ Наверх</button>
+
+  <!-- ОБЩАЯ МОДАЛКА «КОРЗИНА» ДЛЯ ЖУРНАЛА / ЗАКАЗОВ / ДОКУМЕНТОВ -->
+  <div id="globalTrashModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="list-dialog" style="max-width: 620px;">
+      <div class="modal-head">
+        <span id="globalTrashTitle" class="modal-title">🗑 Корзина удалённых записей</span>
+        <button type="button" id="globalTrashCloseBtn" class="modal-close">✕</button>
+      </div>
+      <div class="wh-trash-sub">Хранятся последние 25 удалённых записей. Нажмите «Восстановить», чтобы вернуть запись обратно в список и в облако.</div>
+      <div id="globalTrashList" class="wh-trash-list"></div>
+      <div class="form-actions" style="margin-top: 14px; justify-content: space-between; gap: 8px;">
+        <button type="button" id="globalTrashClearBtn" class="btn btn-secondary wh-trash-clear-btn">Очистить корзину</button>
+        <button type="button" id="globalTrashDoneBtn" class="btn btn-primary">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ОБЩАЯ ВСПЛЫВАЮЩАЯ ПЛАШКА ОТМЕНЫ УДАЛЕНИЯ (UNDO TOAST) -->
+  <div id="globalUndoToast" class="wh-undo-toast hidden" role="status" aria-live="polite">
+    <span id="globalUndoToastText" class="wh-undo-toast-text">Запись удалена</span>
+    <div class="wh-undo-toast-actions">
+      <button type="button" id="globalUndoToastBtn" class="wh-undo-toast-btn">Отменить</button>
+      <button type="button" id="globalUndoToastCloseBtn" class="wh-undo-toast-close" title="Закрыть">✕</button>
+    </div>
+  </div>
+
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="auth.js"></script>
-  <script src="app.js?v=20261206_r1"></script>
-  <script src="orders.js"></script>
+  <script src="app.js?v=20261208_u1"></script>
+  <script src="orders.js?v=20261208_u1"></script>
   <script src="warehouse.js?v=20261208_w1"></script>
-  <script src="documents.js?v=20261206_d2"></script>
+  <script src="documents.js?v=20261208_u1"></script>
 </body>
 </html>

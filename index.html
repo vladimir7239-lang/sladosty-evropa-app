@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261209_d1">
+  <link rel="stylesheet" href="styles.css?v=20261209_g1">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -716,6 +716,7 @@
           <div class="sheet">
             <div class="section-head" style="margin-bottom: 10px;">
               <span class="section-title">Календарь выдачи подарков</span>
+              <button type="button" id="openGiftsChartBtn" class="btn btn-secondary btn-compact wh-export-btn" title="Открыть диаграмму подарков по дням и отправить в WhatsApp">📊 Диаграмма</button>
             </div>
 
             <div class="calendar-nav">
@@ -733,6 +734,7 @@
               <div class="section-head" style="margin-top: 14px; margin-bottom: 8px;">
                 <span class="section-title" id="giftsDayTitle">Выдачи на выбранную дату</span>
               </div>
+              <div id="giftsDayBreakdown" class="gifts-day-breakdown"></div>
               <div id="giftsDayOrdersList" class="gifts-day-list"></div>
             </div>
           </div>
@@ -1239,13 +1241,40 @@
               <table class="journal-table doc-table" id="docTable">
                 <thead>
                   <tr>
-                    <th style="width: 96px;">№ / Даты</th>
-                    <th>Компания (Покупатель)</th>
-                    <th>Позиции</th>
-                    <th class="num" style="width: 112px;">Сумма (₸)</th>
-                    <th style="min-width: 185px;">Статус</th>
-                    <th style="min-width: 175px;">ЭСФ (15 дн.)</th>
+                    <th class="sortable-th" data-doc-sort="number" style="width: 112px;">№ / Даты <span class="sort-arrow">▼</span></th>
+                    <th class="sortable-th" data-doc-sort="buyer">Компания (Покупатель) <span class="sort-arrow"></span></th>
+                    <th class="sortable-th" data-doc-sort="items">Позиции <span class="sort-arrow"></span></th>
+                    <th class="num sortable-th" data-doc-sort="sum" style="width: 118px;">Сумма (₸) <span class="sort-arrow"></span></th>
+                    <th class="sortable-th" data-doc-sort="status" style="min-width: 185px;">Статус <span class="sort-arrow"></span></th>
+                    <th class="sortable-th" data-doc-sort="esf" style="min-width: 175px;">ЭСФ (15 дн.) <span class="sort-arrow"></span></th>
                     <th style="min-width: 285px; text-align: right;">Документы PDF / Действия</th>
+                  </tr>
+                  <tr class="doc-col-filters-row">
+                    <th><input type="text" id="docColFilterNumDate" class="ui-input doc-col-filter" placeholder="№ / дата..."></th>
+                    <th><input type="text" id="docColFilterBuyer" class="ui-input doc-col-filter" placeholder="Компания / БИН..."></th>
+                    <th><input type="text" id="docColFilterItems" class="ui-input doc-col-filter" placeholder="Товар / прим..."></th>
+                    <th><input type="number" id="docColFilterSumMin" class="ui-input doc-col-filter" placeholder="От ₸" min="0" inputmode="numeric"></th>
+                    <th>
+                      <select id="docColFilterStatus" class="ui-select doc-col-filter">
+                        <option value="ALL">Все статусы</option>
+                        <option value="Черновик">Черновик</option>
+                        <option value="Счёт выставлен">Счёт выставлен</option>
+                        <option value="Оплачен">Оплачен</option>
+                        <option value="Документы выданы">Документы выданы</option>
+                      </select>
+                    </th>
+                    <th>
+                      <select id="docColFilterEsf" class="ui-select doc-col-filter">
+                        <option value="ALL">Все ЭСФ</option>
+                        <option value="Не выставлена">Не выставлена</option>
+                        <option value="Выставлена">Выставлена</option>
+                        <option value="Ждёт накладную">Ждёт накладную</option>
+                        <option value="Просрочена">Просрочена</option>
+                      </select>
+                    </th>
+                    <th style="text-align: right;">
+                      <button type="button" id="docColFiltersClearBtn" class="btn-link" style="font-size: 12px;">Сбросить</button>
+                    </th>
                   </tr>
                 </thead>
                 <tbody id="docTableBody"></tbody>
@@ -1698,6 +1727,33 @@
     </div>
   </div>
 
+  <!-- МОДАЛКА ДИАГРАММЫ ПОДАРКОВ ПО ДНЯМ -->
+  <div id="giftsChartModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="list-dialog gifts-chart-dialog">
+      <div class="modal-head">
+        <span class="modal-title">📊 Диаграмма подарков по дням</span>
+        <button type="button" id="giftsChartCloseBtn" class="modal-close">✕</button>
+      </div>
+      <div class="gifts-chart-toolbar">
+        <div class="gifts-chart-nav">
+          <button type="button" id="giftsChartPrevBtn" class="calendar-nav-btn">‹</button>
+          <strong id="giftsChartMonthLabel" class="gifts-chart-month">Декабрь 2026</strong>
+          <button type="button" id="giftsChartNextBtn" class="calendar-nav-btn">›</button>
+        </div>
+        <select id="giftsChartFilterSelect" class="ui-select compact-select" style="min-width: 170px;">
+          <option value="ALL">Все подарки</option>
+        </select>
+        <div class="gifts-chart-actions">
+          <button type="button" id="giftsChartShareBtn" class="btn btn-secondary btn-compact wh-wa-pdf-btn">Отправить в WhatsApp</button>
+          <button type="button" id="giftsChartDownloadBtn" class="btn btn-secondary btn-compact">Скачать PNG</button>
+        </div>
+      </div>
+      <div class="gifts-chart-canvas-wrap">
+        <canvas id="giftsChartCanvas" width="1100" height="560"></canvas>
+      </div>
+    </div>
+  </div>
+
   <!-- ПЛАВАЮЩАЯ КНОПКА «НАВЕРХ / ВВОД» -->
   <button type="button" id="scrollToTopBtn" class="scroll-top-fab hidden" title="Прокрутить наверх к форме ввода">↑ Наверх</button>
 
@@ -1731,8 +1787,8 @@
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="auth.js"></script>
   <script src="app.js?v=20261208_u1"></script>
-  <script src="orders.js?v=20261208_u1"></script>
+  <script src="orders.js?v=20261209_g1"></script>
   <script src="warehouse.js?v=20261208_w1"></script>
-  <script src="documents.js?v=20261209_d1"></script>
+  <script src="documents.js?v=20261209_g1"></script>
 </body>
 </html>

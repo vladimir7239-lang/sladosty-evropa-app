@@ -670,15 +670,98 @@
     return head;
   }
 
+  var docColFilterNumDate = document.getElementById("docColFilterNumDate");
+  var docColFilterBuyer = document.getElementById("docColFilterBuyer");
+  var docColFilterItems = document.getElementById("docColFilterItems");
+  var docColFilterSumMin = document.getElementById("docColFilterSumMin");
+  var docColFilterStatus = document.getElementById("docColFilterStatus");
+  var docColFilterEsf = document.getElementById("docColFilterEsf");
+  var docColFiltersClearBtn = document.getElementById("docColFiltersClearBtn");
+  var docSortHeaders = document.querySelectorAll("#docTable th.sortable-th[data-doc-sort]");
+  var docSortKey = "number";
+  var docSortDir = "desc";
+
+  var DOC_STATUS_ORDER = {
+    "Черновик": 1,
+    "Счёт выставлен": 2,
+    "Оплачен": 3,
+    "Документы выданы": 4
+  };
+
+  function getDocEsfDaysLeft(doc) {
+    if (!doc || (doc.esfStatus || "Не выставлена") === "Выставлена") return 9999;
+    if (!doc.waybillDate) return 5000;
+    var p = String(doc.waybillDate).split("-");
+    if (p.length !== 3) return 5000;
+    var wb = new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+    var dead = new Date(wb.getTime() + 15 * 86400000);
+    var now = new Date();
+    var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    return Math.round((dead.getTime() - today.getTime()) / 86400000);
+  }
+
+  function updateDocSortArrows() {
+    for (var i = 0; i < docSortHeaders.length; i++) {
+      var th = docSortHeaders[i];
+      var arrow = th.querySelector(".sort-arrow");
+      if (!arrow) continue;
+      if (th.getAttribute("data-doc-sort") === docSortKey) {
+        arrow.textContent = docSortDir === "asc" ? "▲" : "▼";
+      } else {
+        arrow.textContent = "";
+      }
+    }
+  }
+
   function getFilteredDocs() {
     var q = String(docSearchInput ? docSearchInput.value : "").trim().toLowerCase();
     var fSt = docFilterStatusSelect ? docFilterStatusSelect.value : "ALL";
     var fEsf = docFilterEsfSelect ? docFilterEsfSelect.value : "ALL";
 
+    var colNumDate = String(docColFilterNumDate ? docColFilterNumDate.value : "").trim().toLowerCase();
+    var colBuyer = String(docColFilterBuyer ? docColFilterBuyer.value : "").trim().toLowerCase();
+    var colItems = String(docColFilterItems ? docColFilterItems.value : "").trim().toLowerCase();
+    var colSumMinRaw = String(docColFilterSumMin ? docColFilterSumMin.value : "").trim();
+    var colSumMin = colSumMinRaw !== "" ? parseNum(colSumMinRaw) : null;
+    var colStatus = docColFilterStatus ? docColFilterStatus.value : "ALL";
+    var colEsf = docColFilterEsf ? docColFilterEsf.value : "ALL";
+
     var filtered = docs.filter(function (d) {
-      if (fSt !== "ALL" && d.status !== fSt) return false;
+      var stVal = d.status || "Счёт выставлен";
       var curEsf = d.esfStatus || "Не выставлена";
+      if (fSt !== "ALL" && stVal !== fSt) return false;
+      if (colStatus !== "ALL" && stVal !== colStatus) return false;
       if (fEsf !== "ALL" && curEsf !== fEsf) return false;
+
+      if (colEsf !== "ALL") {
+        if (colEsf === "Выставлена" && curEsf !== "Выставлена") return false;
+        if (colEsf === "Не выставлена" && curEsf !== "Не выставлена") return false;
+        if (colEsf === "Ждёт накладную" && (curEsf === "Выставлена" || !!d.waybillDate)) return false;
+        if (colEsf === "Просрочена" && !(curEsf !== "Выставлена" && !!d.waybillDate && getDocEsfDaysLeft(d) < 0)) return false;
+      }
+
+      if (colNumDate) {
+        var ndHay = [
+          String(d.docNumber || ""),
+          formatDisplayDate(d.invoiceDate),
+          d.waybillDate ? formatDisplayDate(d.waybillDate) : ""
+        ].join(" ").toLowerCase();
+        if (ndHay.indexOf(colNumDate) === -1) return false;
+      }
+
+      if (colBuyer) {
+        var bHay = [d.buyerName, d.buyerBin, d.buyerAddress, d.buyerPhone].join(" ").toLowerCase();
+        if (bHay.indexOf(colBuyer) === -1) return false;
+      }
+
+      if (colItems) {
+        var itStr = (d.items || []).map(function (x) { return x.name; }).join(" ");
+        var iHay = [itStr, d.comment, formatProxyText(d)].join(" ").toLowerCase();
+        if (iHay.indexOf(colItems) === -1) return false;
+      }
+
+      if (colSumMin !== null && parseNum(d.totalSum) < colSumMin) return false;
+
       if (q) {
         var itemsStr = (d.items || []).map(function (x) { return x.name; }).join(" ");
         var hay = [d.docNumber, d.buyerName, d.buyerBin, d.buyerAddress, d.buyerPhone, d.comment, formatProxyText(d), itemsStr].join(" ").toLowerCase();
@@ -688,8 +771,28 @@
     });
 
     filtered.sort(function (x, y) {
-      return (Number(y.docNumber) || 0) - (Number(x.docNumber) || 0);
+      var cmp = 0;
+      if (docSortKey === "number") {
+        cmp = (Number(x.docNumber) || 0) - (Number(y.docNumber) || 0);
+      } else if (docSortKey === "buyer") {
+        cmp = String(x.buyerName || "").localeCompare(String(y.buyerName || ""), "ru");
+      } else if (docSortKey === "items") {
+        var xi = (x.items && x.items[0] ? x.items[0].name : "") + "";
+        var yi = (y.items && y.items[0] ? y.items[0].name : "") + "";
+        cmp = xi.localeCompare(yi, "ru");
+      } else if (docSortKey === "sum") {
+        cmp = parseNum(x.totalSum) - parseNum(y.totalSum);
+      } else if (docSortKey === "status") {
+        cmp = (DOC_STATUS_ORDER[x.status] || 9) - (DOC_STATUS_ORDER[y.status] || 9);
+      } else if (docSortKey === "esf") {
+        cmp = getDocEsfDaysLeft(x) - getDocEsfDaysLeft(y);
+      }
+      if (cmp === 0) {
+        cmp = (Number(x.docNumber) || 0) - (Number(y.docNumber) || 0);
+      }
+      return docSortDir === "asc" ? cmp : -cmp;
     });
+    updateDocSortArrows();
     return filtered;
   }
 
@@ -785,14 +888,64 @@
       "</tr>";
   }
 
+  function resetAllDocFilters() {
+    if (docSearchInput) docSearchInput.value = "";
+    if (docFilterStatusSelect) docFilterStatusSelect.value = "ALL";
+    if (docFilterEsfSelect) docFilterEsfSelect.value = "ALL";
+    if (docColFilterNumDate) docColFilterNumDate.value = "";
+    if (docColFilterBuyer) docColFilterBuyer.value = "";
+    if (docColFilterItems) docColFilterItems.value = "";
+    if (docColFilterSumMin) docColFilterSumMin.value = "";
+    if (docColFilterStatus) docColFilterStatus.value = "ALL";
+    if (docColFilterEsf) docColFilterEsf.value = "ALL";
+    renderDocsTable();
+  }
+
   if (docSearchInput) docSearchInput.addEventListener("input", renderDocsTable);
-  if (docFilterStatusSelect) docFilterStatusSelect.addEventListener("change", renderDocsTable);
-  if (docFilterEsfSelect) docFilterEsfSelect.addEventListener("change", renderDocsTable);
-  if (docResetFiltersBtn) {
-    docResetFiltersBtn.addEventListener("click", function () {
-      if (docSearchInput) docSearchInput.value = "";
-      if (docFilterStatusSelect) docFilterStatusSelect.value = "ALL";
-      if (docFilterEsfSelect) docFilterEsfSelect.value = "ALL";
+  if (docFilterStatusSelect) {
+    docFilterStatusSelect.addEventListener("change", function () {
+      if (docColFilterStatus) docColFilterStatus.value = docFilterStatusSelect.value;
+      renderDocsTable();
+    });
+  }
+  if (docFilterEsfSelect) {
+    docFilterEsfSelect.addEventListener("change", function () {
+      if (docColFilterEsf) docColFilterEsf.value = docFilterEsfSelect.value;
+      renderDocsTable();
+    });
+  }
+  if (docColFilterNumDate) docColFilterNumDate.addEventListener("input", renderDocsTable);
+  if (docColFilterBuyer) docColFilterBuyer.addEventListener("input", renderDocsTable);
+  if (docColFilterItems) docColFilterItems.addEventListener("input", renderDocsTable);
+  if (docColFilterSumMin) docColFilterSumMin.addEventListener("input", renderDocsTable);
+  if (docColFilterStatus) {
+    docColFilterStatus.addEventListener("change", function () {
+      if (docFilterStatusSelect) docFilterStatusSelect.value = docColFilterStatus.value;
+      renderDocsTable();
+    });
+  }
+  if (docColFilterEsf) {
+    docColFilterEsf.addEventListener("change", function () {
+      if (docFilterEsfSelect) {
+        var v = docColFilterEsf.value;
+        docFilterEsfSelect.value = v === "Выставлена" || v === "Не выставлена" ? v : "ALL";
+      }
+      renderDocsTable();
+    });
+  }
+  if (docResetFiltersBtn) docResetFiltersBtn.addEventListener("click", resetAllDocFilters);
+  if (docColFiltersClearBtn) docColFiltersClearBtn.addEventListener("click", resetAllDocFilters);
+
+  for (var sh = 0; sh < docSortHeaders.length; sh++) {
+    docSortHeaders[sh].addEventListener("click", function () {
+      var key = this.getAttribute("data-doc-sort");
+      if (!key) return;
+      if (docSortKey === key) {
+        docSortDir = docSortDir === "asc" ? "desc" : "asc";
+      } else {
+        docSortKey = key;
+        docSortDir = key === "number" || key === "sum" ? "desc" : "asc";
+      }
       renderDocsTable();
     });
   }

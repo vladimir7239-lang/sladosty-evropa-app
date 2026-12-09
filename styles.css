@@ -3631,6 +3631,154 @@ body.view-mobile .wh-ai-dup-meta {
   background: #144a18 !important;
 }
 
+/* Фильтры по столбцам в таблице Документов */
+.doc-col-filters-row th {
+  padding: 5px 6px !important;
+  background: #f9f6f0 !important;
+  border-bottom: 1.5px solid #e5ddd0;
+  vertical-align: middle;
+}
+
+.doc-col-filter {
+  height: 30px !important;
+  min-height: 30px !important;
+  font-size: 12px !important;
+  padding: 2px 7px !important;
+  width: 100%;
+  min-width: 72px;
+  background-color: #ffffff;
+}
+
+/* Кликабельные ярлыки фильтра в календаре подарков */
+.cal-gift-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  border: 1.5px solid transparent;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.08s ease;
+}
+
+.cal-gift-filter-btn:hover {
+  background: rgba(45, 30, 23, 0.05);
+}
+
+.cal-gift-filter-btn.is-all-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  background: var(--bg-subtle);
+  border-color: var(--border-input);
+}
+
+.cal-gift-filter-btn.is-active {
+  border-color: var(--brand-green-dark);
+  background: var(--brand-green-soft);
+  box-shadow: 0 0 0 1px var(--brand-green-dark);
+}
+
+.cal-gift-filter-btn.is-all-btn.is-active {
+  background: var(--brand-green-dark);
+  color: #ffffff;
+}
+
+.gifts-cal-day.is-filtered-match {
+  border-color: var(--brand-green);
+  background: #f6fdf2;
+  box-shadow: inset 0 0 0 1px rgba(67, 160, 37, 0.25);
+}
+
+.gifts-cal-day.is-filtered-dim {
+  opacity: 0.35;
+}
+
+/* Свод выдачи дня по видам подарков */
+.gifts-day-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.gifts-day-breakdown:empty {
+  display: none;
+}
+
+.gifts-day-bd-chip {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: #faf7f2;
+  border: 1px solid #e6ddd0;
+  font-size: 12.5px;
+  color: var(--ink-primary);
+}
+
+.gifts-day-bd-nr {
+  font-weight: 700;
+  color: #c2410c;
+}
+
+.gifts-day-bd-ok {
+  font-weight: 700;
+  color: var(--brand-green-dark);
+}
+
+/* Модалка диаграммы подарков */
+.gifts-chart-dialog {
+  max-width: 960px !important;
+  width: 94vw !important;
+}
+
+.gifts-chart-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.gifts-chart-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gifts-chart-month {
+  min-width: 118px;
+  text-align: center;
+  font-size: 14px;
+}
+
+.gifts-chart-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gifts-chart-canvas-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  background: #ffffff;
+  padding: 6px;
+}
+
+#giftsChartCanvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 /* Плавающая кнопка «Наверх / Ввод» */
 .scroll-top-fab {
   position: fixed;

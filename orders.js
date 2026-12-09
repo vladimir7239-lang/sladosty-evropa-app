@@ -2097,9 +2097,6 @@
 
     giftsKpiOrders.textContent = String(activeOrders);
     giftsKpiQty.textContent = formatPlainNumber(totalQty) + " шт.";
-    if (giftsKpiNotReady) {
-      giftsKpiNotReady.textContent = formatPlainNumber(notReadyQty) + " шт.";
-    }
     giftsKpiPending.textContent = formatPlainNumber(pendingQty) + " шт.";
     giftsKpiSum.textContent = formatMoney(totalSum);
 
@@ -2107,6 +2104,7 @@
       return byGift[b].ordered - byGift[a].ordered;
     });
 
+    var totalEffectiveNotReady = 0;
     if (!giftNames.length) {
       giftsSummaryTableBody.innerHTML =
         '<tr><td colspan="7" class="empty-state">Пока нет подарков.</td></tr>';
@@ -2116,17 +2114,25 @@
         var g = giftNames[k];
         var st = byGift[g];
         var hasStock = catalog.stock && catalog.stock[g] !== undefined && catalog.stock[g] !== "";
-        var stockVal = hasStock ? parseIntSafe(catalog.stock[g]) : "";
+        var stockVal = hasStock ? parseIntSafe(catalog.stock[g]) : 0;
+        // Нераспределённый остаток "В наличии" сначала закрывает "Не готово", а излишек идёт в "Свободно"
+        var effectiveNotReady = Math.max(0, st.notReady - stockVal);
+        totalEffectiveNotReady += effectiveNotReady;
+
         var freeHtml = '<span class="muted-text">—</span>';
         if (hasStock) {
-          var free = stockVal - st.ordered;
-          var freeCls = free >= 0 ? "stock-free-pos" : "stock-free-neg";
+          var free = Math.max(0, stockVal - st.notReady);
+          var freeCls = free > 0 ? "stock-free-pos" : "muted-text";
           freeHtml = '<span class="' + freeCls + '">' + formatPlainNumber(free) + " шт.</span>";
         }
+        var nrTitle =
+          hasStock && st.notReady > 0
+            ? ' title="По заказам не собрано: ' + st.notReady + " шт., в наличии: " + stockVal + ' шт."'
+            : "";
         var notReadyHtml =
-          st.notReady > 0
-            ? '<span class="not-ready-pos">' + formatPlainNumber(st.notReady) + " шт.</span>"
-            : '<span class="muted-text">0 шт.</span>';
+          effectiveNotReady > 0
+            ? '<span class="not-ready-pos"' + nrTitle + ">" + formatPlainNumber(effectiveNotReady) + " шт.</span>"
+            : '<span class="muted-text"' + nrTitle + ">0 шт.</span>";
 
         rowsHtml +=
           "<tr>" +
@@ -2137,13 +2143,17 @@
               'value="' + (hasStock ? stockVal : "") + '" placeholder="0">' +
             "</td>" +
             '<td class="num"><strong>' + formatPlainNumber(st.ordered) + "</strong> шт.</td>" +
-            '<td class="num">' + notReadyHtml + "</td>" +
+            '<td class="num gift-not-ready-cell">' + notReadyHtml + "</td>" +
             '<td class="num">' + formatPlainNumber(st.done) + " шт.</td>" +
             '<td class="num stock-free-cell">' + freeHtml + "</td>" +
             '<td class="num col-total">' + formatMoney(st.sum) + "</td>" +
           "</tr>";
       }
       giftsSummaryTableBody.innerHTML = rowsHtml;
+    }
+
+    if (giftsKpiNotReady) {
+      giftsKpiNotReady.textContent = formatPlainNumber(totalEffectiveNotReady) + " шт.";
     }
 
     renderBreakdownList(giftsByWarehouseList, byWarehouse, false);
@@ -2169,26 +2179,50 @@
     }
     saveCatalog();
 
-    var ordered = 0;
+    // Пересчитываем "Не готово" и "Свободно" для изменённой строки + общий KPI "Не готово"
+    var rawNotReadyByGift = {};
     for (var i = 0; i < orders.length; i++) {
-      if (normalizeStatus(orders[i].status) === "Отменён") continue;
+      var stKey = normalizeStatus(orders[i].status || "Принят");
+      if (stKey !== "Принят") continue;
       var items = getOrderItems(orders[i]);
       for (var j = 0; j < items.length; j++) {
-        if ((items[j].giftName || "Без названия") === gName) {
-          ordered += parseIntSafe(items[j].qty) || 1;
-        }
+        var gn = items[j].giftName || "Без названия";
+        rawNotReadyByGift[gn] = (rawNotReadyByGift[gn] || 0) + (parseIntSafe(items[j].qty) || 1);
       }
     }
+
+    var rowRawNotReady = rawNotReadyByGift[gName] || 0;
+    var rowStockVal = raw === "" ? 0 : catalog.stock[gName];
+    var rowEffNotReady = Math.max(0, rowRawNotReady - rowStockVal);
+
     var tr = inp.closest("tr");
+    var nrCell = tr ? tr.querySelector(".gift-not-ready-cell") : null;
+    if (nrCell) {
+      nrCell.innerHTML =
+        rowEffNotReady > 0
+          ? '<span class="not-ready-pos">' + formatPlainNumber(rowEffNotReady) + " шт.</span>"
+          : '<span class="muted-text">0 шт.</span>';
+    }
     var freeCell = tr ? tr.querySelector(".stock-free-cell") : null;
     if (freeCell) {
       if (raw === "") {
         freeCell.innerHTML = '<span class="muted-text">—</span>';
       } else {
-        var free = catalog.stock[gName] - ordered;
-        var cls = free >= 0 ? "stock-free-pos" : "stock-free-neg";
+        var free = Math.max(0, rowStockVal - rowRawNotReady);
+        var cls = free > 0 ? "stock-free-pos" : "muted-text";
         freeCell.innerHTML = '<span class="' + cls + '">' + formatPlainNumber(free) + " шт.</span>";
       }
+    }
+
+    if (giftsKpiNotReady) {
+      var kpiTotal = 0;
+      var allNrKeys = Object.keys(rawNotReadyByGift);
+      for (var kn = 0; kn < allNrKeys.length; kn++) {
+        var kg = allNrKeys[kn];
+        var ks = catalog.stock && catalog.stock[kg] !== undefined && catalog.stock[kg] !== "" ? parseIntSafe(catalog.stock[kg]) : 0;
+        kpiTotal += Math.max(0, rawNotReadyByGift[kg] - ks);
+      }
+      giftsKpiNotReady.textContent = formatPlainNumber(kpiTotal) + " шт.";
     }
   });
 
@@ -2197,6 +2231,9 @@
     if (!inp || !inp.classList.contains("stock-input")) return;
     syncCatalogToCloud();
   });
+
+  var selectedCalendarGiftFilter = "ALL";
+  var giftsDayBreakdown = document.getElementById("giftsDayBreakdown");
 
   function renderGiftsCalendar() {
     giftsCalMonthLabel.textContent = MONTH_NAMES_RU[giftsCalMonth] + " " + giftsCalYear;
@@ -2248,17 +2285,28 @@
       for (var mk = 0; mk < mKeys.length; mk++) {
         if (legNames.indexOf(mKeys[mk]) === -1) legNames.push(mKeys[mk]);
       }
+      var allActiveCls = selectedCalendarGiftFilter === "ALL" ? " is-active" : "";
+      var legendBtnsHtml =
+        '<button type="button" class="cal-gift-filter-btn is-all-btn' + allActiveCls + '" data-cal-gift-filter="ALL">Все подарки</button>' +
+        legNames.map(function (gn) {
+          var isAct = selectedCalendarGiftFilter === gn ? " is-active" : "";
+          return (
+            '<button type="button" class="cal-gift-filter-btn' + isAct + '" data-cal-gift-filter="' + escapeHtml(gn) + '" title="Показать в календаре только: ' + escapeHtml(gn) + '">' +
+              renderGiftBadgeHtml(gn) +
+            "</button>"
+          );
+        }).join("");
+
       giftsCalLegend.innerHTML =
-        '<div class="gifts-cal-legend-badges">' +
-          legNames.map(function (gn) { return renderGiftBadgeHtml(gn); }).join("") +
-        "</div>" +
-        '<span class="cal-legend-hint">В дне: всего шт. <strong>(в скобках — не готово)</strong></span>';
+        '<div class="gifts-cal-legend-badges">' + legendBtnsHtml + "</div>" +
+        '<span class="cal-legend-hint">Нажмите на вид подарка для фильтра · В скобках — <strong>не готово</strong></span>';
     }
 
     var firstDay = new Date(giftsCalYear, giftsCalMonth, 1).getDay();
     var offset = firstDay === 0 ? 6 : firstDay - 1;
     var daysInMonth = new Date(giftsCalYear, giftsCalMonth + 1, 0).getDate();
     var todayIso = toIsoDate(new Date());
+    var isGiftFiltered = selectedCalendarGiftFilter && selectedCalendarGiftFilter !== "ALL";
 
     var html = "";
     for (var b = 0; b < offset; b++) {
@@ -2277,6 +2325,7 @@
       if (iso === todayIso) cls += " today";
 
       var badgesHtml = "";
+      var hasFilteredMatch = false;
       if (info) {
         var dayGiftKeys = [];
         for (var cg = 0; cg < catalog.gifts.length; cg++) {
@@ -2286,6 +2335,11 @@
         var rawDayKeys = Object.keys(info.byGift);
         for (var rk = 0; rk < rawDayKeys.length; rk++) {
           if (dayGiftKeys.indexOf(rawDayKeys[rk]) === -1) dayGiftKeys.push(rawDayKeys[rk]);
+        }
+
+        if (isGiftFiltered) {
+          dayGiftKeys = dayGiftKeys.filter(function (k) { return k === selectedCalendarGiftFilter; });
+          hasFilteredMatch = dayGiftKeys.length > 0;
         }
 
         var doneCls = info.pendingQty === 0 ? " is-all-done" : "";
@@ -2310,7 +2364,13 @@
               "<span>" + gQty + " шт.</span> " + parenHtml +
             "</span>";
         }
-        badgesHtml = '<div class="gifts-cal-badges-wrap">' + pills + "</div>";
+        if (pills) {
+          badgesHtml = '<div class="gifts-cal-badges-wrap">' + pills + "</div>";
+        }
+      }
+
+      if (isGiftFiltered) {
+        cls += hasFilteredMatch ? " is-filtered-match" : " is-filtered-dim";
       }
 
       html +=
@@ -2323,23 +2383,83 @@
   }
 
   function renderGiftsDayList() {
-    var dayOrders = orders.filter(function (o) { return o.deliveryDate === selectedGiftsDay; });
+    var isGiftFiltered = selectedCalendarGiftFilter && selectedCalendarGiftFilter !== "ALL";
+    var dayOrders = orders.filter(function (o) {
+      if (o.deliveryDate !== selectedGiftsDay) return false;
+      if (!isGiftFiltered) return true;
+      var items = getOrderItems(o);
+      for (var ii = 0; ii < items.length; ii++) {
+        if ((items[ii].giftName || "Подарок") === selectedCalendarGiftFilter) return true;
+      }
+      return false;
+    });
+
     var dayTotalQty = 0;
     var dayNotReadyQty = 0;
+    var dayByGift = {};
+
     for (var di = 0; di < dayOrders.length; di++) {
       var dst = normalizeStatus(dayOrders[di].status);
       if (dst === "Отменён") continue;
-      var dq = getOrderTotalQty(dayOrders[di]);
-      dayTotalQty += dq;
-      if (dst === "Принят") dayNotReadyQty += dq;
+      var dItems = getOrderItems(dayOrders[di]);
+      for (var dj = 0; dj < dItems.length; dj++) {
+        var gName = dItems[dj].giftName || "Подарок";
+        if (isGiftFiltered && gName !== selectedCalendarGiftFilter) continue;
+        var dq = parseIntSafe(dItems[dj].qty) || 1;
+        dayTotalQty += dq;
+        if (dst === "Принят") dayNotReadyQty += dq;
+        if (!dayByGift[gName]) dayByGift[gName] = { qty: 0, notReady: 0 };
+        dayByGift[gName].qty += dq;
+        if (dst === "Принят") dayByGift[gName].notReady += dq;
+      }
     }
+
+    var filterLabel = isGiftFiltered ? " · " + selectedCalendarGiftFilter : "";
     giftsDayTitle.textContent =
       dayTotalQty > 0
-        ? "Выдачи на " + formatDisplayDate(selectedGiftsDay) + " — " + dayTotalQty + " шт. (не готово: " + dayNotReadyQty + " шт.)"
-        : "Выдачи на " + formatDisplayDate(selectedGiftsDay);
+        ? "Выдачи на " + formatDisplayDate(selectedGiftsDay) + filterLabel + " — " + dayTotalQty + " шт. (не готово: " + dayNotReadyQty + " шт.)"
+        : "Выдачи на " + formatDisplayDate(selectedGiftsDay) + filterLabel;
+
+    // Разбивка выдачи выбранного дня по видам подарков (например: 140 шт. · не готово: 20 шт.)
+    if (giftsDayBreakdown) {
+      var bdKeys = [];
+      for (var cg = 0; cg < catalog.gifts.length; cg++) {
+        var cName = catalog.gifts[cg].name;
+        if (dayByGift[cName]) bdKeys.push(cName);
+      }
+      var extraBd = Object.keys(dayByGift);
+      for (var eb = 0; eb < extraBd.length; eb++) {
+        if (bdKeys.indexOf(extraBd[eb]) === -1) bdKeys.push(extraBd[eb]);
+      }
+
+      if (!bdKeys.length) {
+        giftsDayBreakdown.innerHTML = "";
+      } else {
+        var bdHtml = "";
+        for (var bi = 0; bi < bdKeys.length; bi++) {
+          var bg = bdKeys[bi];
+          var bStat = dayByGift[bg];
+          var nrPart =
+            bStat.notReady > 0
+              ? '<span class="gifts-day-bd-nr">не готово: ' + formatPlainNumber(bStat.notReady) + " шт.</span>"
+              : '<span class="gifts-day-bd-ok">все готовы ✓</span>';
+          bdHtml +=
+            '<div class="gifts-day-bd-chip">' +
+              renderGiftBadgeHtml(bg) +
+              "<strong>" + formatPlainNumber(bStat.qty) + " шт.</strong>" +
+              "<span>·</span>" +
+              nrPart +
+            "</div>";
+        }
+        giftsDayBreakdown.innerHTML = bdHtml;
+      }
+    }
 
     if (!dayOrders.length) {
-      giftsDayOrdersList.innerHTML = '<div class="muted-text">На эту дату выдач нет.</div>';
+      giftsDayOrdersList.innerHTML =
+        '<div class="muted-text">' +
+        (isGiftFiltered ? "На эту дату нет выдач выбранного вида подарков." : "На эту дату выдач нет.") +
+        "</div>";
       return;
     }
 
@@ -2375,6 +2495,21 @@
     giftsDayOrdersList.innerHTML = html;
   }
 
+  if (giftsCalLegend) {
+    giftsCalLegend.addEventListener("click", function (e) {
+      var btn = e.target && e.target.closest("[data-cal-gift-filter]");
+      if (!btn) return;
+      var val = btn.getAttribute("data-cal-gift-filter") || "ALL";
+      if (val !== "ALL" && selectedCalendarGiftFilter === val) {
+        selectedCalendarGiftFilter = "ALL";
+      } else {
+        selectedCalendarGiftFilter = val;
+      }
+      renderGiftsCalendar();
+      renderGiftsDayList();
+    });
+  }
+
   giftsCalGrid.addEventListener("click", function (e) {
     var btn = e.target && e.target.closest("[data-cal-day]");
     if (!btn) return;
@@ -2382,6 +2517,319 @@
     renderGiftsCalendar();
     renderGiftsDayList();
   });
+
+  // ==================== ДИАГРАММА ПОДАРКОВ ПО ДНЯМ (CANVAS + WHATSAPP) ====================
+  var openGiftsChartBtn = document.getElementById("openGiftsChartBtn");
+  var giftsChartModal = document.getElementById("giftsChartModal");
+  var giftsChartCloseBtn = document.getElementById("giftsChartCloseBtn");
+  var giftsChartPrevBtn = document.getElementById("giftsChartPrevBtn");
+  var giftsChartNextBtn = document.getElementById("giftsChartNextBtn");
+  var giftsChartMonthLabel = document.getElementById("giftsChartMonthLabel");
+  var giftsChartFilterSelect = document.getElementById("giftsChartFilterSelect");
+  var giftsChartShareBtn = document.getElementById("giftsChartShareBtn");
+  var giftsChartDownloadBtn = document.getElementById("giftsChartDownloadBtn");
+  var giftsChartCanvas = document.getElementById("giftsChartCanvas");
+
+  var chartYear = giftsCalYear;
+  var chartMonth = giftsCalMonth;
+
+  var CHART_FALLBACK_PALETTE = [
+    "#43a025", "#0284c7", "#d97706", "#d81b60", "#7c3aed",
+    "#0f766e", "#ea580c", "#2563eb", "#65a30d", "#9333ea"
+  ];
+
+  function getChartGiftColor(gName, idx) {
+    var st = getGiftVisualStyle(gName);
+    if (st && st.bgColor && st.bgColor !== "transparent" && st.bgColor.toLowerCase() !== "#ffffff") {
+      return st.bgColor;
+    }
+    return CHART_FALLBACK_PALETTE[idx % CHART_FALLBACK_PALETTE.length];
+  }
+
+  function populateGiftsChartFilterSelect() {
+    if (!giftsChartFilterSelect) return;
+    var cur = selectedCalendarGiftFilter || "ALL";
+    var names = [];
+    for (var i = 0; i < catalog.gifts.length; i++) {
+      names.push(catalog.gifts[i].name);
+    }
+    for (var j = 0; j < orders.length; j++) {
+      if (normalizeStatus(orders[j].status) === "Отменён") continue;
+      var its = getOrderItems(orders[j]);
+      for (var k = 0; k < its.length; k++) {
+        var gn = its[k].giftName || "Подарок";
+        if (names.indexOf(gn) === -1) names.push(gn);
+      }
+    }
+    var html = '<option value="ALL">Все подарки</option>';
+    for (var n = 0; n < names.length; n++) {
+      html += '<option value="' + escapeHtml(names[n]) + '">' + escapeHtml(names[n]) + "</option>";
+    }
+    giftsChartFilterSelect.innerHTML = html;
+    giftsChartFilterSelect.value = names.indexOf(cur) !== -1 ? cur : "ALL";
+  }
+
+  function drawGiftsChart() {
+    if (!giftsChartCanvas) return;
+    var ctx = giftsChartCanvas.getContext("2d");
+    if (!ctx) return;
+
+    var W = 1100;
+    var H = 560;
+    giftsChartCanvas.width = W;
+    giftsChartCanvas.height = H;
+
+    var filterGift = giftsChartFilterSelect ? (giftsChartFilterSelect.value || "ALL") : "ALL";
+    var monthStr = chartMonth + 1 < 10 ? "0" + (chartMonth + 1) : String(chartMonth + 1);
+    var monthPrefix = chartYear + "-" + monthStr + "-";
+    if (giftsChartMonthLabel) {
+      giftsChartMonthLabel.textContent = MONTH_NAMES_RU[chartMonth] + " " + chartYear;
+    }
+
+    var dayMap = {};
+    var giftOrder = [];
+    var totalMonthQty = 0;
+    var totalMonthNotReady = 0;
+
+    for (var i = 0; i < orders.length; i++) {
+      var o = orders[i];
+      var st = normalizeStatus(o.status);
+      if (st === "Отменён" || !o.deliveryDate || o.deliveryDate.indexOf(monthPrefix) !== 0) continue;
+      var its = getOrderItems(o);
+      for (var j = 0; j < its.length; j++) {
+        var gn = its[j].giftName || "Подарок";
+        if (filterGift !== "ALL" && gn !== filterGift) continue;
+        var q = parseIntSafe(its[j].qty) || 1;
+        if (!dayMap[o.deliveryDate]) dayMap[o.deliveryDate] = { total: 0, notReady: 0, byGift: {} };
+        dayMap[o.deliveryDate].total += q;
+        if (st === "Принят") dayMap[o.deliveryDate].notReady += q;
+        dayMap[o.deliveryDate].byGift[gn] = (dayMap[o.deliveryDate].byGift[gn] || 0) + q;
+        totalMonthQty += q;
+        if (st === "Принят") totalMonthNotReady += q;
+        if (giftOrder.indexOf(gn) === -1) giftOrder.push(gn);
+      }
+    }
+
+    // Фон
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, W, H);
+
+    // Верхняя фирменная полоса
+    var grad = ctx.createLinearGradient(0, 0, W, 0);
+    grad.addColorStop(0, "#43a025");
+    grad.addColorStop(0.5, "#29b6f6");
+    grad.addColorStop(1, "#f59e0b");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, 6);
+
+    // Заголовок
+    ctx.fillStyle = "#1b5e20";
+    ctx.font = "bold 24px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("Sladosty Evropa — Подарки по дням (" + MONTH_NAMES_RU[chartMonth] + " " + chartYear + ")", 32, 46);
+
+    ctx.fillStyle = "#685449";
+    ctx.font = "600 15px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+    var subText =
+      (filterGift === "ALL" ? "Все виды подарков" : "Вид: " + filterGift) +
+      "   ·   Всего: " + formatPlainNumber(totalMonthQty) + " шт." +
+      "   ·   Не готово: " + formatPlainNumber(totalMonthNotReady) + " шт.";
+    ctx.fillText(subText, 32, 72);
+
+    var days = Object.keys(dayMap).sort();
+    if (!days.length) {
+      ctx.fillStyle = "#9a877c";
+      ctx.font = "600 19px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Нет выдач подарков в этом месяце по выбранному фильтру", W / 2, H / 2);
+      return;
+    }
+
+    var padL = 62;
+    var padR = 30;
+    var padT = 104;
+    var padB = 110;
+    var plotW = W - padL - padR;
+    var plotH = H - padT - padB;
+
+    var maxVal = 0;
+    for (var d = 0; d < days.length; d++) {
+      if (dayMap[days[d]].total > maxVal) maxVal = dayMap[days[d]].total;
+    }
+    if (maxVal < 5) maxVal = 5;
+    var step = Math.ceil(maxVal / 5 / 5) * 5 || 1;
+    var yMax = Math.ceil(maxVal / step) * step;
+
+    // Горизонтальная сетка
+    ctx.strokeStyle = "#ece6dd";
+    ctx.lineWidth = 1;
+    ctx.fillStyle = "#685449";
+    ctx.font = "600 12px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+    ctx.textAlign = "right";
+    for (var gLine = 0; gLine <= 5; gLine++) {
+      var val = Math.round((yMax / 5) * gLine);
+      var yy = padT + plotH - (val / yMax) * plotH;
+      ctx.beginPath();
+      ctx.moveTo(padL, yy);
+      ctx.lineTo(W - padR, yy);
+      ctx.stroke();
+      ctx.fillText(String(val), padL - 10, yy + 4);
+    }
+
+    // Столбики по дням
+    var slotW = plotW / days.length;
+    var barW = Math.min(54, Math.max(18, Math.floor(slotW * 0.62)));
+
+    for (var bi = 0; bi < days.length; bi++) {
+      var iso = days[bi];
+      var info = dayMap[iso];
+      var cx = padL + slotW * bi + slotW / 2;
+      var x = cx - barW / 2;
+      var curY = padT + plotH;
+
+      for (var gi = 0; gi < giftOrder.length; gi++) {
+        var gKey = giftOrder[gi];
+        var segVal = info.byGift[gKey] || 0;
+        if (!segVal) continue;
+        var segH = (segVal / yMax) * plotH;
+        curY -= segH;
+        ctx.fillStyle = getChartGiftColor(gKey, gi);
+        ctx.fillRect(x, curY, barW, segH);
+        ctx.strokeStyle = "rgba(45, 30, 23, 0.22)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x, curY, barW, segH);
+      }
+
+      // Число над столбиком
+      ctx.fillStyle = "#2d1e17";
+      ctx.font = "bold 13px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(String(info.total), cx, curY - 7);
+
+      // Подпись даты под осью X (ДД.ММ)
+      var dp = iso.split("-");
+      var lbl = dp[2] + "." + dp[1];
+      ctx.fillStyle = "#4b3b32";
+      ctx.font = "700 12px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+      ctx.fillText(lbl, cx, padT + plotH + 20);
+
+      if (info.notReady > 0) {
+        ctx.fillStyle = "#c2410c";
+        ctx.font = "600 11px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+        ctx.fillText("(" + info.notReady + ")", cx, padT + plotH + 35);
+      }
+    }
+
+    // Легенда видов подарков внизу
+    var lx = 32;
+    var ly = H - 46;
+    ctx.textAlign = "left";
+    ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+    for (var li = 0; li < giftOrder.length; li++) {
+      var lName = giftOrder[li];
+      var tw = ctx.measureText(lName).width + 28;
+      if (lx + tw > W - 32) {
+        lx = 32;
+        ly += 22;
+      }
+      ctx.fillStyle = getChartGiftColor(lName, li);
+      ctx.fillRect(lx, ly - 11, 14, 14);
+      ctx.strokeStyle = "rgba(45, 30, 23, 0.3)";
+      ctx.strokeRect(lx, ly - 11, 14, 14);
+      ctx.fillStyle = "#2d1e17";
+      ctx.fillText(lName, lx + 20, ly);
+      lx += tw + 12;
+    }
+  }
+
+  function exportGiftsChartPng(tryShare) {
+    if (!giftsChartCanvas) return;
+    drawGiftsChart();
+    var mStr = chartMonth + 1 < 10 ? "0" + (chartMonth + 1) : String(chartMonth + 1);
+    var fileName = "Диаграмма_подарков_" + mStr + "_" + chartYear + ".png";
+
+    function triggerDownload(blob) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () {
+        try { document.body.removeChild(a); } catch (e) {}
+        try { URL.revokeObjectURL(url); } catch (e) {}
+      }, 1500);
+    }
+
+    if (typeof giftsChartCanvas.toBlob === "function") {
+      giftsChartCanvas.toBlob(function (blob) {
+        if (!blob) return;
+        if (tryShare) {
+          try {
+            if (typeof File === "function" && navigator.share) {
+              var file = new File([blob], fileName, { type: "image/png" });
+              if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+                navigator.share({
+                  files: [file],
+                  title: "Диаграмма подарков Sladosty Evropa",
+                  text: "Подарки по дням (" + MONTH_NAMES_RU[chartMonth] + " " + chartYear + ")"
+                }).catch(function (err) {
+                  if (err && err.name === "AbortError") return;
+                  triggerDownload(blob);
+                });
+                return;
+              }
+            }
+          } catch (e) {}
+        }
+        triggerDownload(blob);
+      }, "image/png");
+    }
+  }
+
+  function openGiftsChartModal() {
+    if (!giftsChartModal) return;
+    chartYear = giftsCalYear;
+    chartMonth = giftsCalMonth;
+    populateGiftsChartFilterSelect();
+    giftsChartModal.classList.remove("hidden");
+    drawGiftsChart();
+  }
+
+  function closeGiftsChartModal() {
+    if (giftsChartModal) giftsChartModal.classList.add("hidden");
+  }
+
+  if (openGiftsChartBtn) openGiftsChartBtn.addEventListener("click", openGiftsChartModal);
+  if (giftsChartCloseBtn) giftsChartCloseBtn.addEventListener("click", closeGiftsChartModal);
+  if (giftsChartModal) {
+    giftsChartModal.addEventListener("click", function (e) {
+      if (e.target === giftsChartModal) closeGiftsChartModal();
+    });
+  }
+  if (giftsChartPrevBtn) {
+    giftsChartPrevBtn.addEventListener("click", function () {
+      chartMonth--;
+      if (chartMonth < 0) { chartMonth = 11; chartYear--; }
+      drawGiftsChart();
+    });
+  }
+  if (giftsChartNextBtn) {
+    giftsChartNextBtn.addEventListener("click", function () {
+      chartMonth++;
+      if (chartMonth > 11) { chartMonth = 0; chartYear++; }
+      drawGiftsChart();
+    });
+  }
+  if (giftsChartFilterSelect) {
+    giftsChartFilterSelect.addEventListener("change", drawGiftsChart);
+  }
+  if (giftsChartShareBtn) {
+    giftsChartShareBtn.addEventListener("click", function () { exportGiftsChartPng(true); });
+  }
+  if (giftsChartDownloadBtn) {
+    giftsChartDownloadBtn.addEventListener("click", function () { exportGiftsChartPng(false); });
+  }
 
   giftsCalPrevBtn.addEventListener("click", function () {
     giftsCalMonth--;

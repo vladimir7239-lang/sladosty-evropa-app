@@ -872,6 +872,7 @@
               '<button type="button" class="doc-pdf-btn doc-pdf-btn-all" data-doc-pdf-all="' + escapeHtml(d.id) + '" title="Скачать / отправить все документы компании (Счёт PDF + Накладная З-2 PDF)">Все док.</button>' +
               '<button type="button" class="doc-pdf-btn doc-pdf-btn-inv" data-doc-pdf-inv="' + escapeHtml(d.id) + '" title="Скачать / отправить Счёт на оплату (PDF с печатью и подписью)">Счёт PDF</button>' +
               '<button type="button" class="doc-pdf-btn doc-pdf-btn-wb" data-doc-pdf-wb="' + escapeHtml(d.id) + '" title="Скачать / отправить Накладную Форма З-2 (PDF, автоматически проставит дату накладной)">Накл. PDF</button>' +
+              '<button type="button" class="row-edit-btn wh-icon-btn" data-doc-copy="' + escapeHtml(d.id) + '" title="Копировать и изменить (новый документ для повторного обращения фирмы)">❐</button>' +
               '<button type="button" class="row-edit-btn wh-icon-btn" data-doc-edit="' + escapeHtml(d.id) + '" title="Редактировать">✎</button>' +
               '<button type="button" class="row-delete-btn wh-icon-btn" data-doc-del="' + escapeHtml(d.id) + '" title="Удалить">✕</button>' +
             "</div>" +
@@ -1019,6 +1020,37 @@
     if (wbId) {
       var dWb = findDocById(wbId);
       if (dWb) generateWaybillPdf(dWb, t);
+      return;
+    }
+
+    var copyId = t.getAttribute("data-doc-copy");
+    if (copyId) {
+      var dCp = findDocById(copyId);
+      if (!dCp) return;
+      editingDocId = null;
+      var nextNum = getNextDocNumber();
+      if (docFormHeading) {
+        docFormHeading.textContent = "Копия для «" + (dCp.buyerName || "компании") + "» (новый № " + nextNum + ")";
+      }
+      docNumberInput.value = String(nextNum);
+      docInvoiceDateInput.value = toIsoDate(new Date());
+      docWaybillDateInput.value = "";
+      docStatusSelect.value = "Счёт выставлен";
+      if (docEsfSelect) docEsfSelect.value = "Не выставлена";
+      docBuyerNameInput.value = dCp.buyerName || "";
+      docBuyerBinInput.value = dCp.buyerBin || "";
+      docBuyerPhoneInput.value = dCp.buyerPhone || "";
+      docBuyerAddressInput.value = dCp.buyerAddress || "";
+      docCommentInput.value = dCp.comment || "";
+      if (docProxyNumberInput) docProxyNumberInput.value = "";
+      if (docProxyDateInput) docProxyDateInput.value = "";
+      if (docProxyIssuedInput) docProxyIssuedInput.value = dCp.proxyIssued || "";
+      docItemsContainer.innerHTML = "";
+      var cpIts = dCp.items && dCp.items.length ? dCp.items : [{ name: "", unit: "шт.", qty: 1, price: 0 }];
+      for (var c = 0; c < cpIts.length; c++) createDocItemRow(cpIts[c]);
+      docCancelEditBtn.classList.remove("hidden");
+      docSubmitBtn.textContent = "+ Сохранить документ";
+      window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
 

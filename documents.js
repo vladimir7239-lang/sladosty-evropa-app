@@ -1436,10 +1436,18 @@
 
   function safeFilenamePart(str) {
     return String(str || "")
+      .replace(/товарищество\s+с\s+ограниченной\s+ответственностью/gi, "ТОО")
+      .replace(/индивидуальный\s+предприниматель/gi, "ИП")
       .replace(/[«»"'\\/:*?<>|]+/g, "")
       .replace(/\s+/g, "_")
-      .slice(0, 32)
+      .slice(0, 64)
       .replace(/^_+|_+$/g, "");
+  }
+
+  function buildDocPdfFileName(prefix, doc) {
+    var firmPart = safeFilenamePart(doc && doc.buyerName ? doc.buyerName : "");
+    var numPart = doc && doc.docNumber !== undefined && doc.docNumber !== null ? String(doc.docNumber) : "";
+    return prefix + "_№" + numPart + (firmPart ? "_" + firmPart : "") + ".pdf";
   }
 
   function saveOrSharePdfBlob(blob, fileName, shareTitle) {
@@ -1459,7 +1467,7 @@
 
     if (canShare) {
       return navigator
-        .share({ files: [pdfFile], title: shareTitle || fileName })
+        .share({ files: [pdfFile], title: shareTitle || fileName, text: shareTitle || fileName })
         .catch(function (err) {
           if (err && err.name === "AbortError") return;
           triggerBlobDownload(blob, fileName);
@@ -1690,7 +1698,7 @@
         "</tr>" +
         "<tr>" +
           '<td style="border:1px solid #000;padding:8px 5px;text-align:center;">' + escapeHtml(seller.fullName) + "</td>" +
-          '<td style="border:1px solid #000;padding:8px 5px;text-align:center;">' + escapeHtml(doc.buyerName) + "</td>" +
+          '<td style="border:1px solid #000;padding:8px 5px;text-align:center;"><strong>' + escapeHtml(doc.buyerName || "") + "</strong>" + (doc.buyerBin ? '<div style="font-size:8.5px;margin-top:2px;">БИН/ИИН: ' + escapeHtml(doc.buyerBin) + "</div>" : "") + "</td>" +
           '<td style="border:1px solid #000;padding:8px 5px;text-align:center;">' + escapeHtml(seller.director) + "</td>" +
           '<td style="border:1px solid #000;padding:8px 5px;text-align:center;"></td>' +
           '<td style="border:1px solid #000;padding:8px 5px;text-align:center;"></td>' +
@@ -1806,7 +1814,8 @@
     var origText = triggerBtn ? triggerBtn.textContent : "";
     if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "PDF..."; }
 
-    var fileName = "Счет_№" + doc.docNumber + "_" + safeFilenamePart(doc.buyerName) + ".pdf";
+    var fileName = buildDocPdfFileName("Счет", doc);
+    var shareLabel = "Счёт на оплату № " + doc.docNumber + (doc.buyerName ? " — " + doc.buyerName : "");
     preloadStampAndSign()
       .then(function (assets) {
         var el = buildInvoiceNode(doc, assets);
@@ -1822,7 +1831,7 @@
       })
       .then(function (blob) {
         if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = origText; }
-        return saveOrSharePdfBlob(blob, fileName, "Счет на оплату № " + doc.docNumber);
+        return saveOrSharePdfBlob(blob, fileName, shareLabel);
       })
       .catch(function () {
         if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = origText; }
@@ -1845,7 +1854,8 @@
     var origText = triggerBtn ? triggerBtn.textContent : "";
     if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "PDF..."; }
 
-    var fileName = "Накладная_З2_№" + doc.docNumber + "_" + safeFilenamePart(doc.buyerName) + ".pdf";
+    var fileName = buildDocPdfFileName("Накладная_З2", doc);
+    var shareLabel = "Накладная З-2 № " + doc.docNumber + (doc.buyerName ? " — " + doc.buyerName : "");
     var el = buildWaybillNode(doc);
     var opt = {
       margin: [8, 8, 8, 8],
@@ -1862,7 +1872,7 @@
       .outputPdf("blob")
       .then(function (blob) {
         if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = origText; }
-        return saveOrSharePdfBlob(blob, fileName, "Накладная Форма З-2 № " + doc.docNumber);
+        return saveOrSharePdfBlob(blob, fileName, shareLabel);
       })
       .catch(function () {
         if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = origText; }
@@ -1884,8 +1894,8 @@
     var origText = triggerBtn ? triggerBtn.textContent : "";
     if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "PDF..."; }
 
-    var invName = "Счет_№" + doc.docNumber + "_" + safeFilenamePart(doc.buyerName) + ".pdf";
-    var wbName = "Накладная_З2_№" + doc.docNumber + "_" + safeFilenamePart(doc.buyerName) + ".pdf";
+    var invName = buildDocPdfFileName("Счет", doc);
+    var wbName = buildDocPdfFileName("Накладная_З2", doc);
     var invBlobSaved = null;
 
     preloadStampAndSign()

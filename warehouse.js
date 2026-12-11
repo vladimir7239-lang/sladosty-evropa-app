@@ -438,6 +438,7 @@
       barcodeBoxes: barcodeBoxes,
       barcodeItem: barcodeItems[0] || "",
       barcodeBox: barcodeBoxes[0] || "",
+      supplier: String(p.supplier || "").trim(),
       photoUrl: String(p.photoUrl || "").trim()
     };
   }
@@ -756,13 +757,16 @@
           priceHistory: mergedPriceHist,
           barcodeItems: mergedBcItems,
           barcodeBoxes: mergedBcBoxes,
+          supplier: base.supplier || lp.supplier || "",
           photoUrl: base.photoUrl || lp.photoUrl || ""
         });
 
         if (keepLocalOnly) {
           if (lp.photoUrl && lp.photoUrl !== base.photoUrl) { merged.photoUrl = lp.photoUrl; changed = true; }
+          if (lp.supplier && lp.supplier !== base.supplier) { merged.supplier = lp.supplier; changed = true; }
         } else {
           if (!base.photoUrl && lp.photoUrl) changed = true;
+          if (!base.supplier && lp.supplier) changed = true;
         }
         byKey[lk] = merged;
       }
@@ -1942,10 +1946,55 @@
     whSuggestList.classList.remove("hidden");
   }
 
+  function getProductSupplier(prod) {
+    if (!prod) return "";
+    if (prod.supplier && String(prod.supplier).trim()) {
+      return String(prod.supplier).trim();
+    }
+    // Если в старой карточке товара поставщик ещё не записан — берём из последнего прихода по этому товару
+    var target = String(prod.name || "").trim().toLowerCase();
+    if (!target) return "";
+    var bestSup = "";
+    var bestTs = -1;
+    for (var i = 0; i < entries.length; i++) {
+      var e = entries[i];
+      if (e.type !== "in" || !e.supplier) continue;
+      if (String(e.name || "").trim().toLowerCase() === target) {
+        var ts = Number(e.createdAt) || 0;
+        if (ts >= bestTs) {
+          bestTs = ts;
+          bestSup = String(e.supplier).trim();
+        }
+      }
+    }
+    return bestSup;
+  }
+
+  function applyProductSupplierToSelect(prod) {
+    if (!prod || !whSupplierSelect) return;
+    var sup = getProductSupplier(prod);
+    if (!sup) return;
+    var exists = false;
+    for (var i = 0; i < whSupplierSelect.options.length; i++) {
+      if (whSupplierSelect.options[i].value === sup) {
+        exists = true;
+        break;
+      }
+    }
+    if (!exists) {
+      var opt = document.createElement("option");
+      opt.value = sup;
+      opt.textContent = sup;
+      whSupplierSelect.appendChild(opt);
+    }
+    whSupplierSelect.value = sup;
+  }
+
   function pickProductFromCatalog(prodName, opts) {
     var prod = findProductByName(prodName);
     whNameInput.value = prod ? prod.name : prodName;
     if (prod) {
+      applyProductSupplierToSelect(prod);
       if (prod.perBox > 0 || !whPerBoxInput.value) {
         whPerBoxInput.value = prod.perBox > 0 ? String(prod.perBox) : "";
       }
@@ -1989,6 +2038,7 @@
     renderSuggestions();
     var exact = findProductByName(whNameInput.value);
     if (exact) {
+      applyProductSupplierToSelect(exact);
       if (!whPerBoxInput.value) whPerBoxInput.value = String(exact.perBox);
       if (!whPriceInput.value) whPriceInput.value = String(exact.price);
       formBarcodeItems = mergeBarcodeLists(getProductItemBarcodes(exact), formBarcodeItems);
@@ -2204,6 +2254,7 @@
             priceHistory: [{ value: price, date: dateIso }],
             barcodeItems: finalBcItems,
             barcodeBoxes: finalBcBoxes,
+            supplier: supplierName,
             photoUrl: currentPhotoUrl || ""
           }));
           saveProducts();
@@ -2223,6 +2274,7 @@
           prod.barcodeBoxes = finalBcBoxes.slice();
           prod.barcodeItem = prod.barcodeItems[0] || "";
           prod.barcodeBox = prod.barcodeBoxes[0] || "";
+          if (supplierName) prod.supplier = supplierName;
 
           if (currentPhotoUrl) {
             prod.photoUrl = currentPhotoUrl;
@@ -3537,7 +3589,8 @@
         priceDate: dateIso,
         priceHistory: [{ value: price, date: dateIso }],
         barcodeItems: allI,
-        barcodeBoxes: allB
+        barcodeBoxes: allB,
+        supplier: supplierName
       }));
       saveProducts();
     } else {
@@ -3555,6 +3608,7 @@
       prod.barcodeBoxes = mergeBarcodeLists(getProductBoxBarcodes(prod), allB);
       prod.barcodeItem = prod.barcodeItems[0] || "";
       prod.barcodeBox = prod.barcodeBoxes[0] || "";
+      if (supplierName) prod.supplier = supplierName;
       saveProducts();
     }
 

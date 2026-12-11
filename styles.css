@@ -2691,12 +2691,27 @@ html, body {
   flex-wrap: wrap;
 }
 
+.wh-name-focus-label {
+  display: block;
+  margin: 0 0 5px 2px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--brand-green-dark);
+}
+
 .wh-name-input-lg {
-  height: 44px !important;
-  min-height: 44px !important;
-  font-size: 15px !important;
-  font-weight: 600;
+  height: 48px !important;
+  min-height: 48px !important;
+  font-size: 16px !important;
+  font-weight: 700;
   background: #ffffff !important;
+  border: 2px solid var(--brand-green) !important;
+  box-shadow: 0 3px 10px rgba(67, 160, 37, 0.14);
+}
+
+.wh-name-input-lg:focus {
+  border-color: var(--brand-green-dark) !important;
+  box-shadow: 0 0 0 4px rgba(67, 160, 37, 0.22) !important;
 }
 
 .wh-qty-grid {

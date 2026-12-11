@@ -135,10 +135,15 @@
   var orderSubmitBtn = document.getElementById("orderSubmitBtn");
 
   var orderSearchInput = document.getElementById("orderSearchInput");
-  var orderFilterDateBtn = document.getElementById("orderFilterDateBtn");
-  var orderFilterDateLabel = document.getElementById("orderFilterDateLabel");
-  var orderFilterDateClearBtn = document.getElementById("orderFilterDateClearBtn");
-  var orderFilterDateIso = "";
+  var orderFilterDateFromBtn = document.getElementById("orderFilterDateFromBtn");
+  var orderFilterDateFromLabel = document.getElementById("orderFilterDateFromLabel");
+  var orderFilterDateFromClearBtn = document.getElementById("orderFilterDateFromClearBtn");
+  var orderFilterDateToBtn = document.getElementById("orderFilterDateToBtn");
+  var orderFilterDateToLabel = document.getElementById("orderFilterDateToLabel");
+  var orderFilterDateToClearBtn = document.getElementById("orderFilterDateToClearBtn");
+  var orderResetFiltersBtn = document.getElementById("orderResetFiltersBtn");
+  var orderFilterDateFromIso = "";
+  var orderFilterDateToIso = "";
   var orderFilterGiftSelect = document.getElementById("orderFilterGiftSelect");
   var orderFilterExecutorSelect = document.getElementById("orderFilterExecutorSelect");
   var orderFilterStatusSelect = document.getElementById("orderFilterStatusSelect");
@@ -1267,15 +1272,27 @@
   }
 
   function updateFilterDateUI() {
-    if (!orderFilterDateBtn || !orderFilterDateLabel) return;
-    if (orderFilterDateIso) {
-      orderFilterDateLabel.textContent = formatDisplayDate(orderFilterDateIso);
-      orderFilterDateBtn.classList.add("is-active");
-      if (orderFilterDateClearBtn) orderFilterDateClearBtn.classList.remove("hidden");
-    } else {
-      orderFilterDateLabel.textContent = "Все даты";
-      orderFilterDateBtn.classList.remove("is-active");
-      if (orderFilterDateClearBtn) orderFilterDateClearBtn.classList.add("hidden");
+    if (orderFilterDateFromBtn && orderFilterDateFromLabel) {
+      if (orderFilterDateFromIso) {
+        orderFilterDateFromLabel.textContent = formatDisplayDate(orderFilterDateFromIso);
+        orderFilterDateFromBtn.classList.add("is-active");
+        if (orderFilterDateFromClearBtn) orderFilterDateFromClearBtn.classList.remove("hidden");
+      } else {
+        orderFilterDateFromLabel.textContent = "С даты";
+        orderFilterDateFromBtn.classList.remove("is-active");
+        if (orderFilterDateFromClearBtn) orderFilterDateFromClearBtn.classList.add("hidden");
+      }
+    }
+    if (orderFilterDateToBtn && orderFilterDateToLabel) {
+      if (orderFilterDateToIso) {
+        orderFilterDateToLabel.textContent = formatDisplayDate(orderFilterDateToIso);
+        orderFilterDateToBtn.classList.add("is-active");
+        if (orderFilterDateToClearBtn) orderFilterDateToClearBtn.classList.remove("hidden");
+      } else {
+        orderFilterDateToLabel.textContent = "По дату";
+        orderFilterDateToBtn.classList.remove("is-active");
+        if (orderFilterDateToClearBtn) orderFilterDateToClearBtn.classList.add("hidden");
+      }
     }
   }
 
@@ -1289,19 +1306,58 @@
     applyWarehouseSelectColor();
   });
 
-  if (orderFilterDateBtn) {
-    orderFilterDateBtn.addEventListener("click", function () {
-      openMiniDatePicker("Фильтр заказов по дате", orderFilterDateIso, true, function (pickedIso) {
-        orderFilterDateIso = pickedIso || "";
+  if (orderFilterDateFromBtn) {
+    orderFilterDateFromBtn.addEventListener("click", function () {
+      openMiniDatePicker("Дата выдачи — С", orderFilterDateFromIso, true, function (pickedIso) {
+        orderFilterDateFromIso = pickedIso || "";
+        if (orderFilterDateFromIso && orderFilterDateToIso && orderFilterDateFromIso > orderFilterDateToIso) {
+          var tmp = orderFilterDateFromIso;
+          orderFilterDateFromIso = orderFilterDateToIso;
+          orderFilterDateToIso = tmp;
+        }
         updateFilterDateUI();
         renderOrdersTable();
       });
     });
   }
-  if (orderFilterDateClearBtn) {
-    orderFilterDateClearBtn.addEventListener("click", function () {
-      orderFilterDateIso = "";
+  if (orderFilterDateFromClearBtn) {
+    orderFilterDateFromClearBtn.addEventListener("click", function () {
+      orderFilterDateFromIso = "";
       updateFilterDateUI();
+      renderOrdersTable();
+    });
+  }
+  if (orderFilterDateToBtn) {
+    orderFilterDateToBtn.addEventListener("click", function () {
+      openMiniDatePicker("Дата выдачи — По", orderFilterDateToIso, true, function (pickedIso) {
+        orderFilterDateToIso = pickedIso || "";
+        if (orderFilterDateFromIso && orderFilterDateToIso && orderFilterDateFromIso > orderFilterDateToIso) {
+          var tmp = orderFilterDateFromIso;
+          orderFilterDateFromIso = orderFilterDateToIso;
+          orderFilterDateToIso = tmp;
+        }
+        updateFilterDateUI();
+        renderOrdersTable();
+      });
+    });
+  }
+  if (orderFilterDateToClearBtn) {
+    orderFilterDateToClearBtn.addEventListener("click", function () {
+      orderFilterDateToIso = "";
+      updateFilterDateUI();
+      renderOrdersTable();
+    });
+  }
+  if (orderResetFiltersBtn) {
+    orderResetFiltersBtn.addEventListener("click", function () {
+      if (orderSearchInput) orderSearchInput.value = "";
+      orderFilterDateFromIso = "";
+      orderFilterDateToIso = "";
+      updateFilterDateUI();
+      if (orderFilterGiftSelect) orderFilterGiftSelect.value = "ALL";
+      if (orderFilterExecutorSelect) orderFilterExecutorSelect.value = "ALL";
+      if (orderFilterStatusSelect) orderFilterStatusSelect.value = "all";
+      if (orderFilterWarehouseSelect) orderFilterWarehouseSelect.value = "ALL";
       renderOrdersTable();
     });
   }
@@ -1502,7 +1558,8 @@
 
     var filtered = orders.filter(function (o) {
       var oSt = normalizeStatus(o.status);
-      if (orderFilterDateIso && o.deliveryDate !== orderFilterDateIso) return false;
+      if (orderFilterDateFromIso && (!o.deliveryDate || o.deliveryDate < orderFilterDateFromIso)) return false;
+      if (orderFilterDateToIso && (!o.deliveryDate || o.deliveryDate > orderFilterDateToIso)) return false;
       if (fGift.toUpperCase() !== "ALL") {
         var oItems = getOrderItems(o);
         var hasGift = false;
@@ -1911,9 +1968,6 @@
   var ordersShareWhatsappPdfBtn = document.getElementById("ordersShareWhatsappPdfBtn");
 
   function resolveOrdersReportPeriod(rows) {
-    if (orderFilterDateIso) {
-      return { from: orderFilterDateIso, to: orderFilterDateIso };
-    }
     var minD = "";
     var maxD = "";
     for (var i = 0; i < (rows || []).length; i++) {
@@ -1923,12 +1977,20 @@
       if (!maxD || d > maxD) maxD = d;
     }
     var today = toIsoDate(new Date());
-    return { from: minD || today, to: maxD || today };
+    var fromIso = orderFilterDateFromIso || minD || today;
+    var toIso = orderFilterDateToIso || maxD || fromIso;
+    return { from: fromIso, to: toIso };
   }
 
   function buildOrdersPdfFiltersText() {
     var parts = [];
-    if (orderFilterDateIso) parts.push("Дата: " + formatDisplayDate(orderFilterDateIso));
+    if (orderFilterDateFromIso && orderFilterDateToIso) {
+      parts.push("Период: с " + formatDisplayDate(orderFilterDateFromIso) + " по " + formatDisplayDate(orderFilterDateToIso));
+    } else if (orderFilterDateFromIso) {
+      parts.push("С даты: " + formatDisplayDate(orderFilterDateFromIso));
+    } else if (orderFilterDateToIso) {
+      parts.push("По дату: " + formatDisplayDate(orderFilterDateToIso));
+    }
     var fGift = orderFilterGiftSelect ? orderFilterGiftSelect.value : "ALL";
     var fExec = orderFilterExecutorSelect ? orderFilterExecutorSelect.value : "ALL";
     var fSt = orderFilterStatusSelect ? orderFilterStatusSelect.value : "all";

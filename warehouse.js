@@ -174,6 +174,12 @@
   var whProductBadgeHint = document.getElementById("whProductBadgeHint");
   var whBarcodeItemInput = document.getElementById("whBarcodeItemInput");
   var whBarcodeBoxInput = document.getElementById("whBarcodeBoxInput");
+  var whAddBarcodeItemBtn = document.getElementById("whAddBarcodeItemBtn");
+  var whAddBarcodeBoxBtn = document.getElementById("whAddBarcodeBoxBtn");
+  var whBarcodeItemsChips = document.getElementById("whBarcodeItemsChips");
+  var whBarcodeBoxesChips = document.getElementById("whBarcodeBoxesChips");
+  var formBarcodeItems = [];
+  var formBarcodeBoxes = [];
   var whScanItemBtn = document.getElementById("whScanItemBtn");
   var whScanBoxBtn = document.getElementById("whScanBoxBtn");
   var whStreamScanToggle = document.getElementById("whStreamScanToggle");
@@ -198,8 +204,11 @@
   var whPhotoLightboxClose = document.getElementById("whPhotoLightboxClose");
   var currentPhotoUrl = "";
   var currentPhotoBase64 = "";
+  var lastPhotoBlob = null;
+  var activePhotoUploadPromise = null;
   var photoUploading = false;
   var photoCleared = false;
+  var isSubmittingForm = false;
   var whBoxesSelect = document.getElementById("whBoxesSelect");
   var whBoxesInput = document.getElementById("whBoxesInput");
   var whPerBoxInput = document.getElementById("whPerBoxInput");
@@ -328,6 +337,80 @@
       .replace(/"/g, "&quot;");
   }
 
+  function cleanBarcode(val) {
+    return String(val === undefined || val === null ? "" : val).replace(/\s+/g, "").trim();
+  }
+
+  function normalizeBarcodeList(arr, legacySingle) {
+    var out = [];
+    var seen = {};
+    function addOne(raw) {
+      var str = String(raw === undefined || raw === null ? "" : raw);
+      var parts = str.split(/[,;\n]+/);
+      for (var i = 0; i < parts.length; i++) {
+        var c = cleanBarcode(parts[i]);
+        var k = c.toLowerCase();
+        if (c && !seen[k]) {
+          seen[k] = true;
+          out.push(c);
+        }
+      }
+    }
+    if (Array.isArray(arr)) {
+      for (var a = 0; a < arr.length; a++) addOne(arr[a]);
+    } else if (arr) {
+      addOne(arr);
+    }
+    if (legacySingle) addOne(legacySingle);
+    return out;
+  }
+
+  function appendUniqueBarcode(list, code) {
+    var res = normalizeBarcodeList(list, "");
+    var c = cleanBarcode(code);
+    if (!c) return res;
+    var k = c.toLowerCase();
+    for (var i = 0; i < res.length; i++) {
+      if (res[i].toLowerCase() === k) return res;
+    }
+    res.push(c);
+    return res;
+  }
+
+  function removeBarcodeFromList(list, code) {
+    var k = cleanBarcode(code).toLowerCase();
+    var res = [];
+    for (var i = 0; i < (list || []).length; i++) {
+      if (cleanBarcode(list[i]).toLowerCase() !== k) res.push(list[i]);
+    }
+    return res;
+  }
+
+  function mergeBarcodeLists(listA, listB) {
+    return normalizeBarcodeList((listA || []).concat(listB || []), "");
+  }
+
+  function getProductItemBarcodes(p) {
+    if (!p) return [];
+    return normalizeBarcodeList(p.barcodeItems, p.barcodeItem);
+  }
+
+  function getProductBoxBarcodes(p) {
+    if (!p) return [];
+    return normalizeBarcodeList(p.barcodeBoxes, p.barcodeBox);
+  }
+
+  function formatProductBarcodesSubHtml(p) {
+    if (!p) return "";
+    var items = getProductItemBarcodes(p);
+    var boxes = getProductBoxBarcodes(p);
+    if (!items.length && !boxes.length) return "";
+    var parts = [];
+    if (items.length) parts.push("ШК: " + escapeHtml(items.join(", ")));
+    if (boxes.length) parts.push("Кор.: " + escapeHtml(boxes.join(", ")));
+    return '<span class="wh-table-bc-sub">' + parts.join(" · ") + "</span>";
+  }
+
   function normalizeProduct(p) {
     var today = toIsoDate(new Date());
     var perBox = Math.max(1, parseNum(p.perBox));
@@ -340,6 +423,8 @@
     var priceHistory = Array.isArray(p.priceHistory) && p.priceHistory.length
       ? p.priceHistory.slice()
       : [{ value: price, date: priceDate }];
+    var barcodeItems = normalizeBarcodeList(p.barcodeItems, p.barcodeItem);
+    var barcodeBoxes = normalizeBarcodeList(p.barcodeBoxes, p.barcodeBox);
 
     return {
       name: String(p.name || "").trim(),
@@ -349,8 +434,10 @@
       price: price,
       priceDate: priceDate,
       priceHistory: priceHistory,
-      barcodeItem: String(p.barcodeItem || "").trim(),
-      barcodeBox: String(p.barcodeBox || "").trim(),
+      barcodeItems: barcodeItems,
+      barcodeBoxes: barcodeBoxes,
+      barcodeItem: barcodeItems[0] || "",
+      barcodeBox: barcodeBoxes[0] || "",
       photoUrl: String(p.photoUrl || "").trim()
     };
   }
@@ -654,6 +741,11 @@
         if (mergedPerBoxHist.length > (base.perBoxHistory || []).length) changed = true;
         if (mergedPriceHist.length > (base.priceHistory || []).length) changed = true;
 
+        var mergedBcItems = mergeBarcodeLists(getProductItemBarcodes(base), getProductItemBarcodes(lp));
+        var mergedBcBoxes = mergeBarcodeLists(getProductBoxBarcodes(base), getProductBoxBarcodes(lp));
+        if (mergedBcItems.length > getProductItemBarcodes(base).length) changed = true;
+        if (mergedBcBoxes.length > getProductBoxBarcodes(base).length) changed = true;
+
         var merged = normalizeProduct({
           name: base.name,
           perBox: mergedPerBoxHist.length ? mergedPerBoxHist[0].value : (lp.perBox || base.perBox),
@@ -662,19 +754,14 @@
           price: mergedPriceHist.length ? mergedPriceHist[0].value : (lp.price || base.price),
           priceDate: mergedPriceHist.length ? mergedPriceHist[0].date : (lp.priceDate || base.priceDate),
           priceHistory: mergedPriceHist,
-          barcodeItem: base.barcodeItem || lp.barcodeItem || "",
-          barcodeBox: base.barcodeBox || lp.barcodeBox || "",
+          barcodeItems: mergedBcItems,
+          barcodeBoxes: mergedBcBoxes,
           photoUrl: base.photoUrl || lp.photoUrl || ""
         });
 
         if (keepLocalOnly) {
-          // Если локально были несинхронизированные правки, приоритет у непустых локальных полей
-          if (lp.barcodeItem && lp.barcodeItem !== base.barcodeItem) { merged.barcodeItem = lp.barcodeItem; changed = true; }
-          if (lp.barcodeBox && lp.barcodeBox !== base.barcodeBox) { merged.barcodeBox = lp.barcodeBox; changed = true; }
           if (lp.photoUrl && lp.photoUrl !== base.photoUrl) { merged.photoUrl = lp.photoUrl; changed = true; }
         } else {
-          if (!base.barcodeItem && lp.barcodeItem) changed = true;
-          if (!base.barcodeBox && lp.barcodeBox) changed = true;
           if (!base.photoUrl && lp.photoUrl) changed = true;
         }
         byKey[lk] = merged;
@@ -1332,19 +1419,21 @@
     return { boxes: totalBoxes, pieces: totalPieces };
   }
 
-  function cleanBarcode(val) {
-    return String(val === undefined || val === null ? "" : val).replace(/\s+/g, "").trim();
-  }
-
   function findProductByBarcode(code) {
     var bc = cleanBarcode(code).toLowerCase();
     if (!bc) return null;
     for (var i = 0; i < products.length; i++) {
-      if (cleanBarcode(products[i].barcodeBox).toLowerCase() === bc) {
-        return { product: products[i], matchedBy: "box" };
+      var boxes = getProductBoxBarcodes(products[i]);
+      for (var b = 0; b < boxes.length; b++) {
+        if (boxes[b].toLowerCase() === bc) {
+          return { product: products[i], matchedBy: "box" };
+        }
       }
-      if (cleanBarcode(products[i].barcodeItem).toLowerCase() === bc) {
-        return { product: products[i], matchedBy: "item" };
+      var items = getProductItemBarcodes(products[i]);
+      for (var j = 0; j < items.length; j++) {
+        if (items[j].toLowerCase() === bc) {
+          return { product: products[i], matchedBy: "item" };
+        }
       }
     }
     return null;
@@ -1357,32 +1446,42 @@
     for (var i = 0; i < products.length; i++) {
       if (typeof excludeIdx === "number" && i === excludeIdx) continue;
       if (exName && String(products[i].name || "").trim().toLowerCase() === exName) continue;
-      if (cleanBarcode(products[i].barcodeItem).toLowerCase() === bc) {
-        return { product: products[i], field: "ШК товара" };
+      var items = getProductItemBarcodes(products[i]);
+      for (var j = 0; j < items.length; j++) {
+        if (items[j].toLowerCase() === bc) {
+          return { product: products[i], field: "ШК товара" };
+        }
       }
-      if (cleanBarcode(products[i].barcodeBox).toLowerCase() === bc) {
-        return { product: products[i], field: "ШК коробки" };
+      var boxes = getProductBoxBarcodes(products[i]);
+      for (var b = 0; b < boxes.length; b++) {
+        if (boxes[b].toLowerCase() === bc) {
+          return { product: products[i], field: "ШК коробки" };
+        }
       }
     }
     return null;
   }
 
-  function validateProductBarcodes(bcItem, bcBox, excludeName, excludeIdx) {
-    var itemCode = cleanBarcode(bcItem);
-    var boxCode = cleanBarcode(bcBox);
-    if (itemCode && boxCode && itemCode.toLowerCase() === boxCode.toLowerCase()) {
-      return "Штрихкод товара и штрихкод коробки не могут быть одинаковыми («" + itemCode + "»).";
-    }
-    if (itemCode) {
-      var c1 = findBarcodeConflict(itemCode, excludeName, excludeIdx);
+  function validateProductBarcodes(bcItemOrArr, bcBoxOrArr, excludeName, excludeIdx) {
+    var itemList = normalizeBarcodeList(bcItemOrArr, "");
+    var boxList = normalizeBarcodeList(bcBoxOrArr, "");
+    var itemMap = {};
+    for (var i = 0; i < itemList.length; i++) {
+      var ic = itemList[i];
+      itemMap[ic.toLowerCase()] = true;
+      var c1 = findBarcodeConflict(ic, excludeName, excludeIdx);
       if (c1) {
-        return "Штрихкод «" + itemCode + "» уже закреплён за товаром «" + c1.product.name + "» (" + c1.field + "). Один штрихкод нельзя привязать к разным товарам.";
+        return "Штрихкод «" + ic + "» уже закреплён за товаром «" + c1.product.name + "» (" + c1.field + "). Один штрихкод нельзя привязать к разным товарам.";
       }
     }
-    if (boxCode) {
-      var c2 = findBarcodeConflict(boxCode, excludeName, excludeIdx);
+    for (var j = 0; j < boxList.length; j++) {
+      var bc = boxList[j];
+      if (itemMap[bc.toLowerCase()]) {
+        return "Штрихкод товара и штрихкод коробки не могут быть одинаковыми («" + bc + "»).";
+      }
+      var c2 = findBarcodeConflict(bc, excludeName, excludeIdx);
       if (c2) {
-        return "Штрихкод «" + boxCode + "» уже закреплён за товаром «" + c2.product.name + "» (" + c2.field + "). Один штрихкод нельзя привязать к разным товарам.";
+        return "Штрихкод «" + bc + "» уже закреплён за товаром «" + c2.product.name + "» (" + c2.field + "). Один штрихкод нельзя привязать к разным товарам.";
       }
     }
     return "";
@@ -1694,6 +1793,103 @@
     updateProductHints();
   }
 
+  function renderFormBarcodeChips() {
+    if (whBarcodeItemsChips) {
+      var iHtml = "";
+      for (var i = 0; i < formBarcodeItems.length; i++) {
+        var ic = formBarcodeItems[i];
+        iHtml +=
+          '<span class="wh-bc-chip">' +
+            "<span>" + escapeHtml(ic) + "</span>" +
+            '<button type="button" class="wh-bc-chip-rm" data-wh-rm-bc-item="' + escapeHtml(ic) + '" title="Убрать штрихкод">✕</button>' +
+          "</span>";
+      }
+      whBarcodeItemsChips.innerHTML = iHtml;
+    }
+    if (whBarcodeBoxesChips) {
+      var bHtml = "";
+      for (var j = 0; j < formBarcodeBoxes.length; j++) {
+        var bc = formBarcodeBoxes[j];
+        bHtml +=
+          '<span class="wh-bc-chip is-box">' +
+            "<span>" + escapeHtml(bc) + "</span>" +
+            '<button type="button" class="wh-bc-chip-rm" data-wh-rm-bc-box="' + escapeHtml(bc) + '" title="Убрать штрихкод коробки">✕</button>' +
+          "</span>";
+      }
+      whBarcodeBoxesChips.innerHTML = bHtml;
+    }
+  }
+
+  function addFormBarcode(kind, rawCode) {
+    var code = cleanBarcode(rawCode);
+    if (!code) return false;
+    var curName = String(whNameInput.value || "").trim();
+    var nextItems = kind === "item" ? appendUniqueBarcode(formBarcodeItems, code) : formBarcodeItems.slice();
+    var nextBoxes = kind === "box" ? appendUniqueBarcode(formBarcodeBoxes, code) : formBarcodeBoxes.slice();
+    var err = validateProductBarcodes(nextItems, nextBoxes, curName);
+    if (err) {
+      alert(err);
+      showScanStatus("error", "⚠ " + escapeHtml(err));
+      return false;
+    }
+    formBarcodeItems = nextItems;
+    formBarcodeBoxes = nextBoxes;
+    if (kind === "item" && whBarcodeItemInput) whBarcodeItemInput.value = "";
+    if (kind === "box" && whBarcodeBoxInput) whBarcodeBoxInput.value = "";
+    renderFormBarcodeChips();
+    checkInlineBarcodeDupes();
+    return true;
+  }
+
+  if (whAddBarcodeItemBtn) {
+    whAddBarcodeItemBtn.addEventListener("click", function () {
+      if (whBarcodeItemInput && whBarcodeItemInput.value.trim()) {
+        addFormBarcode("item", whBarcodeItemInput.value);
+      }
+    });
+  }
+  if (whAddBarcodeBoxBtn) {
+    whAddBarcodeBoxBtn.addEventListener("click", function () {
+      if (whBarcodeBoxInput && whBarcodeBoxInput.value.trim()) {
+        addFormBarcode("box", whBarcodeBoxInput.value);
+      }
+    });
+  }
+  if (whBarcodeItemInput) {
+    whBarcodeItemInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && whBarcodeItemInput.value.trim()) {
+        e.preventDefault();
+        addFormBarcode("item", whBarcodeItemInput.value);
+      }
+    });
+  }
+  if (whBarcodeBoxInput) {
+    whBarcodeBoxInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && whBarcodeBoxInput.value.trim()) {
+        e.preventDefault();
+        addFormBarcode("box", whBarcodeBoxInput.value);
+      }
+    });
+  }
+  if (whBarcodeItemsChips) {
+    whBarcodeItemsChips.addEventListener("click", function (e) {
+      var rm = e.target && e.target.getAttribute("data-wh-rm-bc-item");
+      if (!rm) return;
+      formBarcodeItems = removeBarcodeFromList(formBarcodeItems, rm);
+      renderFormBarcodeChips();
+      checkInlineBarcodeDupes();
+    });
+  }
+  if (whBarcodeBoxesChips) {
+    whBarcodeBoxesChips.addEventListener("click", function (e) {
+      var rm = e.target && e.target.getAttribute("data-wh-rm-bc-box");
+      if (!rm) return;
+      formBarcodeBoxes = removeBarcodeFromList(formBarcodeBoxes, rm);
+      renderFormBarcodeChips();
+      checkInlineBarcodeDupes();
+    });
+  }
+
   // Автоподсказки товаров (по названию с транслитом/раскладкой или штрихкоду товара/коробки)
   function renderSuggestions() {
     var q = String(whNameInput.value || "").trim();
@@ -1702,8 +1898,10 @@
     for (var i = 0; i < products.length; i++) {
       var p = products[i];
       var matchName = !q || matchesSmartSearch(p.name, q);
-      var matchItemBc = qLow && p.barcodeItem && p.barcodeItem.toLowerCase().indexOf(qLow) !== -1;
-      var matchBoxBc = qLow && p.barcodeBox && p.barcodeBox.toLowerCase().indexOf(qLow) !== -1;
+      var itemBcs = getProductItemBarcodes(p);
+      var boxBcs = getProductBoxBarcodes(p);
+      var matchItemBc = qLow && itemBcs.join(" ").toLowerCase().indexOf(qLow) !== -1;
+      var matchBoxBc = qLow && boxBcs.join(" ").toLowerCase().indexOf(qLow) !== -1;
       if (matchName || matchItemBc || matchBoxBc) {
         matches.push(p);
       }
@@ -1719,11 +1917,17 @@
     var html = "";
     for (var j = 0; j < matches.length; j++) {
       var item = matches[j];
+      var iBcs = getProductItemBarcodes(item);
+      var bBcs = getProductBoxBarcodes(item);
       var bcLine = "";
-      if (item.barcodeItem || item.barcodeBox) {
+      if (iBcs.length || bBcs.length) {
         bcLine = '<span class="wh-bc-tags">';
-        if (item.barcodeItem) bcLine += '<span class="wh-bc-tag">Товар: ' + escapeHtml(item.barcodeItem) + "</span>";
-        if (item.barcodeBox) bcLine += '<span class="wh-bc-tag is-box">Коробка: ' + escapeHtml(item.barcodeBox) + "</span>";
+        for (var bi = 0; bi < iBcs.length; bi++) {
+          bcLine += '<span class="wh-bc-tag">Товар: ' + escapeHtml(iBcs[bi]) + "</span>";
+        }
+        for (var bb = 0; bb < bBcs.length; bb++) {
+          bcLine += '<span class="wh-bc-tag is-box">Коробка: ' + escapeHtml(bBcs[bb]) + "</span>";
+        }
         bcLine += "</span>";
       }
       html +=
@@ -1747,20 +1951,28 @@
       }
       whPerBoxUserEdited = false;
       whPriceInput.value = String(prod.price);
-      if (whBarcodeItemInput) whBarcodeItemInput.value = prod.barcodeItem || "";
-      if (whBarcodeBoxInput) whBarcodeBoxInput.value = prod.barcodeBox || "";
+      formBarcodeItems = mergeBarcodeLists(getProductItemBarcodes(prod), formBarcodeItems);
+      formBarcodeBoxes = mergeBarcodeLists(getProductBoxBarcodes(prod), formBarcodeBoxes);
+      if (whBarcodeItemInput) whBarcodeItemInput.value = "";
+      if (whBarcodeBoxInput) whBarcodeBoxInput.value = "";
+      renderFormBarcodeChips();
 
-      var hasPendingNewPhoto = !!(currentPhotoBase64 || currentPhotoUrl);
-      if (prod.photoUrl) {
-        setFormPhotoUI(prod.photoUrl, "", "Фото загружено из базы товаров");
-      } else if (hasPendingNewPhoto) {
-        // У существующего товара ещё нет фото — сохраняем только что снятое фото для привязки при сохранении
+      var hasFreshCapturedPhoto = !!(currentPhotoBase64 || lastPhotoBlob);
+      var hasPendingNewPhoto = !!(hasFreshCapturedPhoto || currentPhotoUrl);
+      if (hasFreshCapturedPhoto) {
+        // Пользователь только что снял фото коробки — не теряем его, привяжем к выбранному товару
         photoCleared = false;
         if (whPhotoStatusText) {
-          whPhotoStatusText.textContent =
-            opts && opts.preserveNewPhoto
-              ? "Новое фото сохранится и привяжется к этому товару при добавлении"
-              : "Фото будет привязано к выбранному товару";
+          whPhotoStatusText.textContent = prod.photoUrl
+            ? "Новое фото заменит старое при сохранении (или нажмите ✕ чтобы убрать)"
+            : "Новое фото сохранится и привяжется к этому товару при добавлении";
+        }
+      } else if (prod.photoUrl) {
+        setFormPhotoUI(prod.photoUrl, "", "Фото загружено из базы товаров");
+      } else if (hasPendingNewPhoto) {
+        photoCleared = false;
+        if (whPhotoStatusText) {
+          whPhotoStatusText.textContent = "Фото будет привязано к выбранному товару";
         }
       } else {
         setFormPhotoUI("", "", "");
@@ -1779,12 +1991,9 @@
     if (exact) {
       if (!whPerBoxInput.value) whPerBoxInput.value = String(exact.perBox);
       if (!whPriceInput.value) whPriceInput.value = String(exact.price);
-      if (whBarcodeItemInput && !whBarcodeItemInput.value && exact.barcodeItem) {
-        whBarcodeItemInput.value = exact.barcodeItem;
-      }
-      if (whBarcodeBoxInput && !whBarcodeBoxInput.value && exact.barcodeBox) {
-        whBarcodeBoxInput.value = exact.barcodeBox;
-      }
+      formBarcodeItems = mergeBarcodeLists(getProductItemBarcodes(exact), formBarcodeItems);
+      formBarcodeBoxes = mergeBarcodeLists(getProductBoxBarcodes(exact), formBarcodeBoxes);
+      renderFormBarcodeChips();
       clearAiSuggestions();
     } else {
       scheduleDraftAiLookup();
@@ -1867,6 +2076,8 @@
     whPerBoxUserEdited = false;
     whPriceInput.value = "";
     whCommentInput.value = "";
+    formBarcodeItems = [];
+    formBarcodeBoxes = [];
     if (whBarcodeItemInput) {
       whBarcodeItemInput.value = "";
       whBarcodeItemInput.classList.remove("is-dup-error");
@@ -1875,6 +2086,7 @@
       whBarcodeBoxInput.value = "";
       whBarcodeBoxInput.classList.remove("is-dup-error");
     }
+    renderFormBarcodeChips();
     if (whScanStatusBadge) {
       whScanStatusBadge.classList.add("hidden");
       whScanStatusBadge.innerHTML = "";
@@ -1897,9 +2109,47 @@
   whCancelEditBtn.addEventListener("click", function () { resetForm(true); });
   whCancelEditExpBtn.addEventListener("click", function () { resetForm(true); });
 
+  function ensurePhotoUploadedBeforeSave() {
+    if (photoUploading && activePhotoUploadPromise) {
+      return activePhotoUploadPromise;
+    }
+    if (!currentPhotoUrl && (lastPhotoBlob || currentPhotoBase64)) {
+      var blobToSend = lastPhotoBlob;
+      if (!blobToSend && currentPhotoBase64) {
+        try {
+          blobToSend = dataUrlToBlob("data:image/jpeg;base64," + currentPhotoBase64);
+          lastPhotoBlob = blobToSend;
+        } catch (e) {
+          blobToSend = null;
+        }
+      }
+      if (!blobToSend) return Promise.resolve();
+      photoUploading = true;
+      if (whPhotoStatusText) whPhotoStatusText.textContent = "Повторная загрузка фото в облако...";
+      activePhotoUploadPromise = uploadProductPhotoToSupabase(blobToSend)
+        .then(function (publicUrl) {
+          photoUploading = false;
+          activePhotoUploadPromise = null;
+          currentPhotoUrl = publicUrl;
+          photoCleared = false;
+          if (whPhotoStatusText) whPhotoStatusText.textContent = "Фото загружено в облако ✓";
+        })
+        .catch(function (err) {
+          photoUploading = false;
+          activePhotoUploadPromise = null;
+          var msg = err && err.message ? err.message : "нет сети";
+          if (whPhotoStatusText) whPhotoStatusText.textContent = "Не удалось загрузить фото (" + msg + ")";
+          throw err;
+        });
+      return activePhotoUploadPromise;
+    }
+    return Promise.resolve();
+  }
+
   // Сохранение операции
   whForm.addEventListener("submit", function (e) {
     e.preventDefault();
+    if (isSubmittingForm) return;
     var dateIso = whDateInput.getAttribute("data-iso") || toIsoDate(new Date());
     var supplierName = whSupplierSelect.value || (suppliers[0] || "Не указан");
     var existing = null;
@@ -1912,7 +2162,6 @@
       }
     }
 
-    var payload;
     if (currentMode === "in") {
       var name = String(whNameInput.value || "").trim();
       var boxes = Math.max(0, parseNum(whBoxesInput.value));
@@ -1928,74 +2177,132 @@
         alert("Укажите количество коробок и штук в коробке.");
         return;
       }
-      if (photoUploading) {
-        alert("Фото ещё загружается в облако (1–2 сек). Повторите нажатие через секунду.");
-        return;
-      }
 
-      // Защита от дубля штрихкодов
-      var bcItem = whBarcodeItemInput ? cleanBarcode(whBarcodeItemInput.value) : "";
-      var bcBox = whBarcodeBoxInput ? cleanBarcode(whBarcodeBoxInput.value) : "";
-      var dupErr = validateProductBarcodes(bcItem, bcBox, name);
+      // Собираем все штрихкоды (чипы + введённое в поле) без перезаписи старых
+      var typedBcItem = whBarcodeItemInput ? cleanBarcode(whBarcodeItemInput.value) : "";
+      var typedBcBox = whBarcodeBoxInput ? cleanBarcode(whBarcodeBoxInput.value) : "";
+      var finalBcItems = typedBcItem ? appendUniqueBarcode(formBarcodeItems, typedBcItem) : formBarcodeItems.slice();
+      var finalBcBoxes = typedBcBox ? appendUniqueBarcode(formBarcodeBoxes, typedBcBox) : formBarcodeBoxes.slice();
+
+      var dupErr = validateProductBarcodes(finalBcItems, finalBcBoxes, name);
       if (dupErr) {
         alert(dupErr);
         showScanStatus("error", "⚠ " + escapeHtml(dupErr));
         return;
       }
 
-      // Автоматически сохраняем товар и обновляем историю цен, фасовок, штрихкоды и фото
-      var prod = findProductByName(name);
-      if (!prod) {
-        products.push(normalizeProduct({
+      var finalizeIncoming = function () {
+        var prod = findProductByName(name);
+        if (!prod) {
+          products.push(normalizeProduct({
+            name: name,
+            perBox: perBox,
+            perBoxDate: dateIso,
+            perBoxHistory: [{ value: perBox, date: dateIso }],
+            price: price,
+            priceDate: dateIso,
+            priceHistory: [{ value: price, date: dateIso }],
+            barcodeItems: finalBcItems,
+            barcodeBoxes: finalBcBoxes,
+            photoUrl: currentPhotoUrl || ""
+          }));
+          saveProducts();
+        } else {
+          prod.perBoxHistory = recordHistoryValue(prod.perBoxHistory, perBox, dateIso);
+          prod.priceHistory = recordHistoryValue(prod.priceHistory, price, dateIso);
+          if (prod.perBoxHistory.length) {
+            prod.perBox = prod.perBoxHistory[0].value;
+            prod.perBoxDate = prod.perBoxHistory[0].date;
+          }
+          if (prod.priceHistory.length) {
+            prod.price = prod.priceHistory[0].value;
+            prod.priceDate = prod.priceHistory[0].date;
+          }
+          // Добавляем новые ШК (и учитываем удаления через чипы), не теряя существующие
+          prod.barcodeItems = finalBcItems.slice();
+          prod.barcodeBoxes = finalBcBoxes.slice();
+          prod.barcodeItem = prod.barcodeItems[0] || "";
+          prod.barcodeBox = prod.barcodeBoxes[0] || "";
+
+          if (currentPhotoUrl) {
+            prod.photoUrl = currentPhotoUrl;
+          } else if (photoCleared) {
+            prod.photoUrl = "";
+          }
+          saveProducts();
+        }
+
+        var total = Math.round(boxes * perBox * price);
+        var payloadIn = {
+          id: editingEntryId || ("wh_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
+          type: "in",
+          date: dateIso,
+          supplier: supplierName,
           name: name,
+          boxes: boxes,
           perBox: perBox,
-          perBoxDate: dateIso,
-          perBoxHistory: [{ value: perBox, date: dateIso }],
           price: price,
-          priceDate: dateIso,
-          priceHistory: [{ value: price, date: dateIso }],
-          barcodeItem: bcItem,
-          barcodeBox: bcBox,
-          photoUrl: currentPhotoUrl || ""
-        }));
-        saveProducts();
-      } else {
-        prod.perBoxHistory = recordHistoryValue(prod.perBoxHistory, perBox, dateIso);
-        prod.priceHistory = recordHistoryValue(prod.priceHistory, price, dateIso);
-        if (prod.perBoxHistory.length) {
-          prod.perBox = prod.perBoxHistory[0].value;
-          prod.perBoxDate = prod.perBoxHistory[0].date;
+          total: total,
+          expense: 0,
+          comment: String(whCommentInput.value || "").trim(),
+          createdAt: existing ? existing.createdAt : Date.now()
+        };
+
+        if (editingEntryId) {
+          for (var i = 0; i < entries.length; i++) {
+            if (entries[i].id === editingEntryId) {
+              entries[i] = payloadIn;
+              break;
+            }
+          }
+        } else {
+          entries.push(payloadIn);
         }
-        if (prod.priceHistory.length) {
-          prod.price = prod.priceHistory[0].value;
-          prod.priceDate = prod.priceHistory[0].date;
+
+        saveEntries();
+        syncWhEntryToCloud(payloadIn);
+        syncWarehouseToGoogleSheets();
+        resetForm(true);
+        populateDropdowns();
+        renderWarehouseTable();
+      };
+
+      var needsPhotoWait = photoUploading || (!currentPhotoUrl && !photoCleared && (lastPhotoBlob || currentPhotoBase64));
+      if (needsPhotoWait) {
+        isSubmittingForm = true;
+        var origSubmitTxt = whSubmitBtn ? whSubmitBtn.textContent : "+ Добавить приход";
+        if (whSubmitBtn) {
+          whSubmitBtn.disabled = true;
+          whSubmitBtn.textContent = "Загружаю фото...";
         }
-        if (bcItem) prod.barcodeItem = bcItem;
-        if (bcBox) prod.barcodeBox = bcBox;
-        if (currentPhotoUrl) {
-          prod.photoUrl = currentPhotoUrl;
-        } else if (photoCleared) {
-          prod.photoUrl = "";
-        }
-        saveProducts();
+        ensurePhotoUploadedBeforeSave()
+          .then(function () {
+            isSubmittingForm = false;
+            if (whSubmitBtn) {
+              whSubmitBtn.disabled = false;
+              whSubmitBtn.textContent = origSubmitTxt;
+            }
+            finalizeIncoming();
+          })
+          .catch(function () {
+            isSubmittingForm = false;
+            if (whSubmitBtn) {
+              whSubmitBtn.disabled = false;
+              whSubmitBtn.textContent = origSubmitTxt;
+            }
+            if (confirm("Не удалось загрузить фото в облако (проверьте интернет). Сохранить приход без фото?")) {
+              finalizeIncoming();
+            }
+          });
+        return;
       }
 
-      var total = Math.round(boxes * perBox * price);
-      payload = {
-        id: editingEntryId || ("wh_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
-        type: "in",
-        date: dateIso,
-        supplier: supplierName,
-        name: name,
-        boxes: boxes,
-        perBox: perBox,
-        price: price,
-        total: total,
-        expense: 0,
-        comment: String(whCommentInput.value || "").trim(),
-        createdAt: existing ? existing.createdAt : Date.now()
-      };
-    } else {
+      finalizeIncoming();
+      return;
+    }
+
+    var payload;
+    if (currentMode === "out") {
       var expName = String(whExpNameInput.value || "").trim() || "Оплата поставщику";
       var expAmount = Math.max(0, parseNum(whExpAmountInput.value));
       if (expAmount <= 0) {
@@ -2290,8 +2597,8 @@
           item.supplier,
           item.comment,
           formatDisplayDate(item.date),
-          linkedProd ? linkedProd.barcodeItem : "",
-          linkedProd ? linkedProd.barcodeBox : ""
+          linkedProd ? getProductItemBarcodes(linkedProd).join(" ") : "",
+          linkedProd ? getProductBoxBarcodes(linkedProd).join(" ") : ""
         ].join(" ");
         if (!matchesSmartSearch(hay, q)) return false;
       }
@@ -2379,7 +2686,7 @@
           '<tr class="wh-row-in' + (isNoPrice ? " wh-row-no-price" : "") + '">' +
             dateCellHtml +
             "<td><strong>" + escapeHtml(item.supplier || "—") + "</strong></td>" +
-            '<td><div class="wh-name-with-thumb">' + thumbHtml + "<strong>" + escapeHtml(item.name) + "</strong></div></td>" +
+            '<td><div class="wh-name-with-thumb">' + thumbHtml + '<div><strong>' + escapeHtml(item.name) + "</strong>" + formatProductBarcodesSubHtml(prod) + "</div></div></td>" +
             '<td class="num"><strong>' + formatPlain(item.boxes) + "</strong></td>" +
             '<td class="num">' + formatPlain(item.perBox) + "</td>" +
             '<td class="num wh-price-cell' + priceCls + '" data-wh-price-edit="' + escapeHtml(item.id) + '" title="Нажмите, чтобы быстро изменить цену">' +
@@ -2456,8 +2763,11 @@
             whBoxesInput.value = String(it.boxes || 1);
             whBoxesSelect.value = it.boxes >= 1 && it.boxes <= 30 ? String(it.boxes) : "custom";
             var editProd = findProductByName(it.name);
-            if (whBarcodeItemInput) whBarcodeItemInput.value = editProd ? (editProd.barcodeItem || "") : "";
-            if (whBarcodeBoxInput) whBarcodeBoxInput.value = editProd ? (editProd.barcodeBox || "") : "";
+            formBarcodeItems = editProd ? getProductItemBarcodes(editProd) : [];
+            formBarcodeBoxes = editProd ? getProductBoxBarcodes(editProd) : [];
+            if (whBarcodeItemInput) whBarcodeItemInput.value = "";
+            if (whBarcodeBoxInput) whBarcodeBoxInput.value = "";
+            renderFormBarcodeChips();
             setFormPhotoUI(
               editProd && editProd.photoUrl ? editProd.photoUrl : "",
               "",
@@ -2847,10 +3157,12 @@
     for (var i = 0; i < products.length; i++) {
       var p = products[i];
       if (q) {
-        var pHay = [p.name, p.barcodeItem || "", p.barcodeBox || ""].join(" ");
+        var pHay = [p.name, getProductItemBarcodes(p).join(" "), getProductBoxBarcodes(p).join(" ")].join(" ");
         if (!matchesSmartSearch(pHay, q)) continue;
       }
       shown++;
+      var pItemBcs = getProductItemBarcodes(p);
+      var pBoxBcs = getProductBoxBarcodes(p);
       if (editingProdIdx === i) {
         html +=
           '<div class="crud-item crud-item-editing" style="flex-direction: column; align-items: stretch; gap: 8px;">' +
@@ -2861,11 +3173,11 @@
             "</div>" +
             '<div class="crud-edit-fields">' +
               '<div class="wh-barcode-input-wrap" style="flex:1;">' +
-                '<input type="text" class="ui-input wh-barcode-input" id="whProdEditBarcodeItem" value="' + escapeHtml(p.barcodeItem || "") + '" inputmode="numeric" placeholder="Штрихкод товара">' +
+                '<input type="text" class="ui-input wh-barcode-input" id="whProdEditBarcodeItem" value="' + escapeHtml(pItemBcs.join(", ")) + '" placeholder="ШК товара (через запятую)">' +
                 '<button type="button" class="wh-mini-scan-btn" data-whp-scan="editItem" title="Сканировать штрихкод товара">⌁</button>' +
               "</div>" +
               '<div class="wh-barcode-input-wrap" style="flex:1;">' +
-                '<input type="text" class="ui-input wh-barcode-input" id="whProdEditBarcodeBox" value="' + escapeHtml(p.barcodeBox || "") + '" inputmode="numeric" placeholder="Штрихкод коробки">' +
+                '<input type="text" class="ui-input wh-barcode-input" id="whProdEditBarcodeBox" value="' + escapeHtml(pBoxBcs.join(", ")) + '" placeholder="ШК коробки (через запятую)">' +
                 '<button type="button" class="wh-mini-scan-btn" data-whp-scan="editBox" title="Сканировать штрихкод коробки">⌁</button>' +
               "</div>" +
               '<div class="crud-btns">' +
@@ -2879,10 +3191,14 @@
           ? " · истор. цен: " + p.priceHistory.length
           : "";
         var bcTags = "";
-        if (p.barcodeItem || p.barcodeBox) {
+        if (pItemBcs.length || pBoxBcs.length) {
           bcTags = '<div class="wh-bc-tags">';
-          if (p.barcodeItem) bcTags += '<span class="wh-bc-tag">Товар: ' + escapeHtml(p.barcodeItem) + "</span>";
-          if (p.barcodeBox) bcTags += '<span class="wh-bc-tag is-box">Коробка: ' + escapeHtml(p.barcodeBox) + "</span>";
+          for (var bi = 0; bi < pItemBcs.length; bi++) {
+            bcTags += '<span class="wh-bc-tag">Товар: ' + escapeHtml(pItemBcs[bi]) + "</span>";
+          }
+          for (var bb = 0; bb < pBoxBcs.length; bb++) {
+            bcTags += '<span class="wh-bc-tag is-box">Коробка: ' + escapeHtml(pBoxBcs[bb]) + "</span>";
+          }
           bcTags += "</div>";
         }
         var pThumb = p.photoUrl
@@ -2980,14 +3296,20 @@
     if (scanTarget === "editItem") {
       openScannerModal("Сканировать штрихкод товара", function (code) {
         var el = document.getElementById("whProdEditBarcodeItem");
-        if (el) el.value = cleanBarcode(code);
+        if (el) {
+          var list = appendUniqueBarcode(normalizeBarcodeList(el.value, ""), code);
+          el.value = list.join(", ");
+        }
       });
       return;
     }
     if (scanTarget === "editBox") {
       openScannerModal("Сканировать штрихкод коробки", function (code) {
         var el = document.getElementById("whProdEditBarcodeBox");
-        if (el) el.value = cleanBarcode(code);
+        if (el) {
+          var list = appendUniqueBarcode(normalizeBarcodeList(el.value, ""), code);
+          el.value = list.join(", ");
+        }
       });
       return;
     }
@@ -3011,9 +3333,9 @@
       var elItem = document.getElementById("whProdEditBarcodeItem");
       var elBox = document.getElementById("whProdEditBarcodeBox");
       if (!newName) return;
-      var newBcItem = elItem ? cleanBarcode(elItem.value) : (products[idx].barcodeItem || "");
-      var newBcBox = elBox ? cleanBarcode(elBox.value) : (products[idx].barcodeBox || "");
-      var editDupErr = validateProductBarcodes(newBcItem, newBcBox, "", idx);
+      var newBcItems = elItem ? normalizeBarcodeList(elItem.value, "") : getProductItemBarcodes(products[idx]);
+      var newBcBoxes = elBox ? normalizeBarcodeList(elBox.value, "") : getProductBoxBarcodes(products[idx]);
+      var editDupErr = validateProductBarcodes(newBcItems, newBcBoxes, "", idx);
       if (editDupErr) {
         alert(editDupErr);
         return;
@@ -3027,8 +3349,10 @@
       oldP.perBoxDate = today;
       oldP.price = newPrice;
       oldP.priceDate = today;
-      oldP.barcodeItem = newBcItem;
-      oldP.barcodeBox = newBcBox;
+      oldP.barcodeItems = newBcItems;
+      oldP.barcodeBoxes = newBcBoxes;
+      oldP.barcodeItem = newBcItems[0] || "";
+      oldP.barcodeBox = newBcBoxes[0] || "";
       editingProdIdx = null;
       saveProducts();
       populateDropdowns();
@@ -3194,9 +3518,11 @@
     var price = Math.max(0, parseNum(whPriceInput.value));
     if (!name || boxes <= 0 || perBox <= 0) return null;
 
-    var bcItem = whBarcodeItemInput ? cleanBarcode(whBarcodeItemInput.value) : "";
-    var bcBox = whBarcodeBoxInput ? cleanBarcode(whBarcodeBoxInput.value) : "";
-    if (validateProductBarcodes(bcItem, bcBox, name)) return null;
+    var typedI = whBarcodeItemInput ? cleanBarcode(whBarcodeItemInput.value) : "";
+    var typedB = whBarcodeBoxInput ? cleanBarcode(whBarcodeBoxInput.value) : "";
+    var allI = typedI ? appendUniqueBarcode(formBarcodeItems, typedI) : formBarcodeItems.slice();
+    var allB = typedB ? appendUniqueBarcode(formBarcodeBoxes, typedB) : formBarcodeBoxes.slice();
+    if (validateProductBarcodes(allI, allB, name)) return null;
 
     var dateIso = whDateInput.getAttribute("data-iso") || toIsoDate(new Date());
     var supplierName = whSupplierSelect.value || (suppliers[0] || "Не указан");
@@ -3210,8 +3536,8 @@
         price: price,
         priceDate: dateIso,
         priceHistory: [{ value: price, date: dateIso }],
-        barcodeItem: bcItem,
-        barcodeBox: bcBox
+        barcodeItems: allI,
+        barcodeBoxes: allB
       }));
       saveProducts();
     } else {
@@ -3225,8 +3551,10 @@
         prod.price = prod.priceHistory[0].value;
         prod.priceDate = prod.priceHistory[0].date;
       }
-      if (bcItem) prod.barcodeItem = bcItem;
-      if (bcBox) prod.barcodeBox = bcBox;
+      prod.barcodeItems = mergeBarcodeLists(getProductItemBarcodes(prod), allI);
+      prod.barcodeBoxes = mergeBarcodeLists(getProductBoxBarcodes(prod), allB);
+      prod.barcodeItem = prod.barcodeItems[0] || "";
+      prod.barcodeBox = prod.barcodeBoxes[0] || "";
       saveProducts();
     }
 
@@ -3259,33 +3587,21 @@
     if (!code) return { keepOpen: false };
 
     if (targetMode === "item") {
-      var curNameI = String(whNameInput.value || "").trim();
-      var errI = validateProductBarcodes(code, whBarcodeBoxInput ? whBarcodeBoxInput.value : "", curNameI);
-      if (errI) {
+      if (!addFormBarcode("item", code)) {
         playScanBeep("error");
-        alert(errI);
-        showScanStatus("error", "⚠ " + escapeHtml(errI));
         return { keepOpen: false };
       }
       playScanBeep("ok");
-      if (whBarcodeItemInput) whBarcodeItemInput.value = code;
-      checkInlineBarcodeDupes();
-      showScanStatus("found", "✓ ШК товара: " + escapeHtml(code));
+      showScanStatus("found", "✓ Добавлен ШК товара: " + escapeHtml(code));
       return { keepOpen: false };
     }
     if (targetMode === "box") {
-      var curNameB = String(whNameInput.value || "").trim();
-      var errB = validateProductBarcodes(whBarcodeItemInput ? whBarcodeItemInput.value : "", code, curNameB);
-      if (errB) {
+      if (!addFormBarcode("box", code)) {
         playScanBeep("error");
-        alert(errB);
-        showScanStatus("error", "⚠ " + escapeHtml(errB));
         return { keepOpen: false };
       }
       playScanBeep("ok");
-      if (whBarcodeBoxInput) whBarcodeBoxInput.value = code;
-      checkInlineBarcodeDupes();
-      showScanStatus("found", "✓ ШК коробки: " + escapeHtml(code));
+      showScanStatus("found", "✓ Добавлен ШК коробки: " + escapeHtml(code));
       return { keepOpen: false };
     }
 
@@ -4002,6 +4318,10 @@
   function setFormPhotoUI(url, base64, statusMsg) {
     currentPhotoUrl = url || "";
     currentPhotoBase64 = base64 || "";
+    if (!currentPhotoUrl && !currentPhotoBase64) {
+      lastPhotoBlob = null;
+      activePhotoUploadPromise = null;
+    }
     photoCleared = false;
 
     var previewSrc = base64 ? "data:image/jpeg;base64," + base64 : currentPhotoUrl;
@@ -4191,13 +4511,17 @@
   function handleFormPhotoFile(file) {
     if (!file) return;
     photoUploading = true;
+    photoCleared = false;
+    lastPhotoBlob = null;
     if (whPhotoStatusText) whPhotoStatusText.textContent = "Сжимаю фото...";
 
-    compressImageFile(file, 800, 0.75)
+    activePhotoUploadPromise = compressImageFile(file, 800, 0.75)
       .then(function (comp) {
+        lastPhotoBlob = comp.blob;
         setFormPhotoUI(currentPhotoUrl, comp.base64, "Сжато до " + comp.sizeKb + " КБ (" + comp.width + "×" + comp.height + ") · Загружаю в облако...");
         return uploadProductPhotoToSupabase(comp.blob).then(function (publicUrl) {
           photoUploading = false;
+          activePhotoUploadPromise = null;
           currentPhotoUrl = publicUrl;
           photoCleared = false;
           if (whPhotoStatusText) {
@@ -4214,11 +4538,15 @@
       })
       .catch(function (err) {
         photoUploading = false;
+        activePhotoUploadPromise = null;
         var msg = err && err.message ? err.message : "неизвестная ошибка";
         if (whPhotoStatusText) {
-          whPhotoStatusText.textContent = "Ошибка обработки/загрузки фото (" + msg + "). Попробуйте JPG/PNG или повторите.";
+          whPhotoStatusText.textContent = "Ошибка загрузки фото (" + msg + "). При сохранении будет повторная попытка.";
         }
+        throw err;
       });
+    // Предотвращаем unhandled rejection при фоновой загрузке
+    activePhotoUploadPromise.catch(function () {});
   }
 
   if (whPhotoCameraInput) {
@@ -4367,8 +4695,8 @@
           item.supplier,
           item.comment,
           formatDisplayDate(item.date),
-          linkedProd ? linkedProd.barcodeItem : "",
-          linkedProd ? linkedProd.barcodeBox : ""
+          linkedProd ? getProductItemBarcodes(linkedProd).join(" ") : "",
+          linkedProd ? getProductBoxBarcodes(linkedProd).join(" ") : ""
         ].join(" ");
         if (!matchesSmartSearch(hay, q)) return false;
       }
@@ -4476,8 +4804,8 @@
         isOut ? "" : parseNum(it.price),
         isOut ? "" : Math.round(parseNum(it.total)),
         isOut ? Math.round(parseNum(it.expense)) : "",
-        prod ? (prod.barcodeItem || "") : "",
-        prod ? (prod.barcodeBox || "") : "",
+        prod ? getProductItemBarcodes(prod).join(", ") : "",
+        prod ? getProductBoxBarcodes(prod).join(", ") : "",
         it.comment || ""
       ]);
     }

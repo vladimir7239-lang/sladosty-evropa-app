@@ -2742,6 +2742,81 @@ html, body {
   border-color: #0369a1;
 }
 
+.wh-barcode-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wh-add-bc-btn {
+  height: 40px !important;
+  min-height: 40px !important;
+  width: 38px;
+  padding: 0 !important;
+  font-size: 18px !important;
+  font-weight: 800;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wh-bc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.wh-bc-chips:empty {
+  display: none;
+}
+
+.wh-bc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #93c5fd;
+  color: #1e3a8a;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.wh-bc-chip.is-box {
+  border-color: #fcd34d;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.wh-bc-chip-rm {
+  border: none;
+  background: transparent;
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 0 2px;
+  line-height: 1;
+}
+
+.wh-bc-chip-rm:hover {
+  opacity: 0.75;
+}
+
+.wh-table-bc-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--ink-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  line-height: 1.3;
+  word-break: break-all;
+}
+
 .wh-barcode-input-wrap {
   position: relative;
   display: flex;

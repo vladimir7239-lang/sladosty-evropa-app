@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261211_o1">
+  <link rel="stylesheet" href="styles.css?v=20261211_w2">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -892,18 +892,26 @@
                 </div>
                 <div class="wh-barcodes-grid">
                   <div class="field-group">
-                    <label for="whBarcodeItemInput">🏷 Штрихкод товара (на штуке)</label>
-                    <div class="wh-barcode-input-wrap">
-                      <input type="text" id="whBarcodeItemInput" class="ui-input wh-barcode-input" inputmode="numeric" placeholder="Штрихкод на товаре" autocomplete="off">
-                      <button type="button" id="whScanItemBtn" class="wh-mini-scan-btn" title="Сканировать штрихкод товара">📷</button>
+                    <label for="whBarcodeItemInput">🏷 Штрихкоды товара (на штуке)</label>
+                    <div class="wh-barcode-input-row">
+                      <div class="wh-barcode-input-wrap">
+                        <input type="text" id="whBarcodeItemInput" class="ui-input wh-barcode-input" inputmode="numeric" placeholder="Введите или отсканируйте ШК товара" autocomplete="off">
+                        <button type="button" id="whScanItemBtn" class="wh-mini-scan-btn" title="Сканировать штрихкод товара">📷</button>
+                      </div>
+                      <button type="button" id="whAddBarcodeItemBtn" class="btn btn-secondary wh-add-bc-btn" title="Добавить штрихкод в список товара">+</button>
                     </div>
+                    <div id="whBarcodeItemsChips" class="wh-bc-chips"></div>
                   </div>
                   <div class="field-group">
-                    <label for="whBarcodeBoxInput">📦 Штрихкод коробки (если есть)</label>
-                    <div class="wh-barcode-input-wrap">
-                      <input type="text" id="whBarcodeBoxInput" class="ui-input wh-barcode-input" inputmode="numeric" placeholder="Штрихкод на оригинальной коробке" autocomplete="off">
-                      <button type="button" id="whScanBoxBtn" class="wh-mini-scan-btn" title="Сканировать штрихкод коробки">📷</button>
+                    <label for="whBarcodeBoxInput">📦 Штрихкоды коробки (если есть)</label>
+                    <div class="wh-barcode-input-row">
+                      <div class="wh-barcode-input-wrap">
+                        <input type="text" id="whBarcodeBoxInput" class="ui-input wh-barcode-input" inputmode="numeric" placeholder="Введите или отсканируйте ШК коробки" autocomplete="off">
+                        <button type="button" id="whScanBoxBtn" class="wh-mini-scan-btn" title="Сканировать штрихкод коробки">📷</button>
+                      </div>
+                      <button type="button" id="whAddBarcodeBoxBtn" class="btn btn-secondary wh-add-bc-btn" title="Добавить штрихкод коробки в список">+</button>
                     </div>
+                    <div id="whBarcodeBoxesChips" class="wh-bc-chips"></div>
                   </div>
                 </div>
               </div>
@@ -1788,7 +1796,7 @@
   <script src="auth.js"></script>
   <script src="app.js?v=20261208_u1"></script>
   <script src="orders.js?v=20261211_o1"></script>
-  <script src="warehouse.js?v=20261208_w1"></script>
+  <script src="warehouse.js?v=20261211_w2"></script>
   <script src="documents.js?v=20261210_c2"></script>
 </body>
 </html>

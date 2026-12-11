@@ -3631,6 +3631,73 @@ body.view-mobile .wh-ai-dup-meta {
   background: #144a18 !important;
 }
 
+/* Цветной ярлык склада и быстрый выбор склада в таблице заказов */
+.warehouse-badge-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1.5px solid #0284c7;
+  background: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.order-warehouse-select {
+  display: block;
+  width: 100%;
+  min-width: 118px;
+  height: 28px;
+  padding: 0 22px 0 8px;
+  margin-bottom: 4px;
+  border-radius: 7px;
+  border: 1.5px solid #0284c7;
+  background-color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.gift-binding-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed #e5ddd0;
+}
+
+.gift-binding-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.gift-binding-field select {
+  height: 32px !important;
+  min-height: 32px !important;
+  font-size: 12.5px !important;
+  padding: 0 24px 0 8px !important;
+}
+
+.gift-binding-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 6px;
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+body.view-mobile .gift-binding-controls {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 /* Фильтры по столбцам в таблице Документов */
 .doc-col-filters-row th {
   padding: 5px 6px !important;

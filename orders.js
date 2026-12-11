@@ -362,6 +362,8 @@
             if (g.bgColor) item.bgColor = String(g.bgColor);
             if (g.textColor) item.textColor = String(g.textColor);
             if (g.fontStyle) item.fontStyle = String(g.fontStyle);
+            if (g.defaultWarehouse) item.defaultWarehouse = String(g.defaultWarehouse).trim();
+            if (g.defaultExecutor) item.defaultExecutor = String(g.defaultExecutor).trim();
             return item;
           })
         : JSON.parse(JSON.stringify(DEFAULT_CATALOG.gifts)),
@@ -373,6 +375,7 @@
         : DEFAULT_CATALOG.warehouses.slice(),
       stock: base.stock && typeof base.stock === "object" ? base.stock : {},
       executorColors: base.executorColors && typeof base.executorColors === "object" ? base.executorColors : {},
+      warehouseColors: base.warehouseColors && typeof base.warehouseColors === "object" ? base.warehouseColors : {},
       statusColors: colors
     };
   }
@@ -409,6 +412,72 @@
     if (!orderTypeSelect) return;
     orderTypeSelect.style.color = getExecutorTextColor(orderTypeSelect.value);
     orderTypeSelect.style.fontWeight = "700";
+  }
+
+  function getWarehouseColor(whName) {
+    var target = String(whName || "").trim();
+    if (!target) return "#0369a1";
+    if (catalog && catalog.warehouseColors && catalog.warehouseColors[target]) {
+      return String(catalog.warehouseColors[target]);
+    }
+    var list = (catalog && catalog.warehouses) || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] === target || list[i].toLowerCase() === target.toLowerCase()) {
+        if (catalog.warehouseColors && catalog.warehouseColors[list[i]]) {
+          return String(catalog.warehouseColors[list[i]]);
+        }
+        return EXECUTOR_TEXT_COLORS[(i + 2) % EXECUTOR_TEXT_COLORS.length].hex;
+      }
+    }
+    return "#0369a1";
+  }
+
+  function renderWarehouseColoredHtml(whName, overrideColor) {
+    var clr = overrideColor || getWarehouseColor(whName);
+    return (
+      '<span class="warehouse-badge-pill" style="color: ' +
+      escapeHtml(clr) + "; border-color: " + escapeHtml(clr) + ';">' +
+      escapeHtml(whName) +
+      "</span>"
+    );
+  }
+
+  function applyWarehouseSelectColor() {
+    if (!orderWarehouseSelect) return;
+    var clr = getWarehouseColor(orderWarehouseSelect.value);
+    orderWarehouseSelect.style.color = clr;
+    orderWarehouseSelect.style.borderColor = clr;
+    orderWarehouseSelect.style.fontWeight = "700";
+  }
+
+  function findGiftCatalogObj(giftName) {
+    var target = String(giftName || "").trim().toLowerCase();
+    var gifts = (catalog && catalog.gifts) || [];
+    for (var i = 0; i < gifts.length; i++) {
+      if (String(gifts[i].name || "").trim().toLowerCase() === target) return gifts[i];
+    }
+    return null;
+  }
+
+  var orderWhManualOverride = false;
+  var orderExecManualOverride = false;
+
+  function applyGiftDefaultBindings(giftName, forceApply) {
+    if (editingOrderId) return;
+    var gObj = findGiftCatalogObj(giftName);
+    if (!gObj) return;
+    if (gObj.defaultWarehouse && (forceApply || !orderWhManualOverride)) {
+      if (catalog.warehouses.indexOf(gObj.defaultWarehouse) !== -1) {
+        orderWarehouseSelect.value = gObj.defaultWarehouse;
+        applyWarehouseSelectColor();
+      }
+    }
+    if (gObj.defaultExecutor && (forceApply || !orderExecManualOverride)) {
+      if (catalog.types.indexOf(gObj.defaultExecutor) !== -1) {
+        orderTypeSelect.value = gObj.defaultExecutor;
+        applyExecutorSelectColor();
+      }
+    }
   }
 
   function getGiftVisualStyle(giftName) {
@@ -954,6 +1023,7 @@
     giftSel.addEventListener("change", function () {
       priceInput.value = findGiftCatalogPrice(giftSel.value);
       applyGiftSelectAccent(giftSel);
+      applyGiftDefaultBindings(giftSel.value, false);
       updateOrderTotal();
     });
 
@@ -1210,7 +1280,14 @@
   }
 
   orderDateInput.addEventListener("click", openOrderDatePicker);
-  orderTypeSelect.addEventListener("change", applyExecutorSelectColor);
+  orderTypeSelect.addEventListener("change", function () {
+    orderExecManualOverride = true;
+    applyExecutorSelectColor();
+  });
+  orderWarehouseSelect.addEventListener("change", function () {
+    orderWhManualOverride = true;
+    applyWarehouseSelectColor();
+  });
 
   if (orderFilterDateBtn) {
     orderFilterDateBtn.addEventListener("click", function () {
@@ -1240,11 +1317,18 @@
     orderDateInput.value = "";
     orderDateInput.classList.remove("input-invalid");
 
+    orderWhManualOverride = false;
+    orderExecManualOverride = false;
     if (catalog.types.length) orderTypeSelect.value = catalog.types[0];
     applyExecutorSelectColor();
     if (catalog.warehouses.length) orderWarehouseSelect.value = catalog.warehouses[0];
+    applyWarehouseSelectColor();
 
     setOrderItemRows([null]);
+    var firstGiftSel = orderItemsContainer.querySelector(".order-item-gift");
+    if (firstGiftSel && firstGiftSel.value) {
+      applyGiftDefaultBindings(firstGiftSel.value, true);
+    }
     checkDuplicatePhone();
 
     orderCancelEditBtn.classList.add("hidden");
@@ -1597,7 +1681,9 @@
           '<td class="num">' + priceHtml + "</td>" +
           '<td class="num col-total">' + formatMoney(o.total) + "</td>" +
           "<td>" +
-            '<div style="font-weight: 600;">' + escapeHtml(o.warehouse) + "</div>" +
+            '<select class="order-warehouse-select" data-ord-wh="' + escapeHtml(o.id) + '" style="color: ' + escapeHtml(getWarehouseColor(o.warehouse)) + "; border-color: " + escapeHtml(getWarehouseColor(o.warehouse)) + ';" aria-label="Склад заказа">' +
+              buildInlineWarehouseOptionsHtml(o.warehouse) +
+            "</select>" +
             '<select class="order-status-select" data-ord-status="' + escapeHtml(o.id) + '" aria-label="Статус заказа">' +
               buildInlineStatusOptionsHtml(normSt) +
             "</select>" +
@@ -1649,6 +1735,34 @@
     }
   }
 
+  function buildInlineWarehouseOptionsHtml(currentWh) {
+    var list = (catalog && catalog.warehouses ? catalog.warehouses.slice() : []);
+    var cur = String(currentWh || "").trim();
+    if (cur && list.indexOf(cur) === -1) {
+      list.unshift(cur);
+    }
+    var html = "";
+    for (var i = 0; i < list.length; i++) {
+      var w = list[i];
+      html += '<option value="' + escapeHtml(w) + '"' + (w === cur ? " selected" : "") + ">" + escapeHtml(w) + "</option>";
+    }
+    return html;
+  }
+
+  function updateOrderWarehouse(id, nextWh) {
+    for (var i = 0; i < orders.length; i++) {
+      if (orders[i].id === id) {
+        orders[i].warehouse = String(nextWh || "").trim();
+        saveOrders();
+        renderOrdersTable();
+        renderGiftsDashboard();
+        cloudFetch("gift_orders", "POST", mapOrderToCloud(orders[i])).catch(function () {});
+        syncOrdersToGoogleSheets();
+        break;
+      }
+    }
+  }
+
   function updateOrderStatus(id, nextStatus) {
     for (var i = 0; i < orders.length; i++) {
       if (orders[i].id === id) {
@@ -1664,6 +1778,11 @@
   }
 
   ordersTableBody.addEventListener("change", function (e) {
+    var whId = e.target && e.target.getAttribute("data-ord-wh");
+    if (whId) {
+      updateOrderWarehouse(whId, e.target.value);
+      return;
+    }
     var statusId = e.target && e.target.getAttribute("data-ord-status");
     if (statusId) {
       updateOrderStatus(statusId, e.target.value);
@@ -2024,12 +2143,12 @@
     for (var i = 0; i < keys.length; i++) {
       var k = keys[i];
       var row = mapObj[k];
-      var dotHtml = isStatusMap
-        ? '<span class="status-color-dot" style="background-color: ' + escapeHtml(getStatusColor(k)) + ';"></span>'
-        : "";
+      var nameHtml = isStatusMap
+        ? '<span class="status-color-dot" style="background-color: ' + escapeHtml(getStatusColor(k)) + ';"></span>' + escapeHtml(k)
+        : renderWarehouseColoredHtml(k);
       html +=
         '<div class="mini-summary-row">' +
-          '<span class="mini-summary-name">' + dotHtml + escapeHtml(k) + "</span>" +
+          '<span class="mini-summary-name">' + nameHtml + "</span>" +
           '<strong class="mini-summary-val">' +
             row.orders + " зак. · " + formatPlainNumber(row.qty) + " шт. · " + formatMoney(row.sum) +
           "</strong>" +
@@ -2478,7 +2597,7 @@
         '<div class="gifts-day-card" style="background-color: ' + escapeHtml(getStatusColor(normSt)) + ';">' +
           '<div class="gifts-day-info">' +
             '<div style="margin-bottom: 3px;">' + giftsBadgesHtml + "</div>" +
-            "<span>Тел: " + escapeHtml(o.phone) + " · " + escapeHtml(o.warehouse) +
+            "<span>Тел: " + escapeHtml(o.phone) + " · " + renderWarehouseColoredHtml(o.warehouse) +
               (o.orderType ? " · Исп.: " + renderExecutorColoredHtml(o.orderType) : "") +
               " · " + formatMoney(o.total) +
             "</span>" +
@@ -2851,11 +2970,14 @@
   // ==================== СПРАВОЧНИКИ И ЦВЕТА СТАТУСОВ ====================
   var editingGiftDraft = null;
   var editingExecColorDraft = null;
+  var editingWhColorDraft = null;
 
   function openCatalogModalOnTab(tabName) {
     activeCatalogTab = tabName || activeCatalogTab || "gifts";
     editingCatalogIndex = null;
     editingGiftDraft = null;
+    editingExecColorDraft = null;
+    editingWhColorDraft = null;
     editingExecColorDraft = null;
     for (var k = 0; k < catalogTabBtns.length; k++) {
       var btnTab = catalogTabBtns[k].getAttribute("data-cat");
@@ -2886,6 +3008,15 @@
     if (!prevWrap || !editingExecColorDraft) return;
     var previewName = (nameInp && nameInp.value.trim()) || "Исполнитель";
     prevWrap.innerHTML = "Исп.: " + renderExecutorColoredHtml(previewName, editingExecColorDraft);
+  }
+
+  function refreshWhLivePreview() {
+    if (!editingWhColorDraft) return;
+    var prevWrap = document.getElementById("catWhLivePreview");
+    var nameInp = document.getElementById("catInlineNameInput");
+    if (!prevWrap) return;
+    var previewName = (nameInp && String(nameInp.value || "").trim()) || "Склад";
+    prevWrap.innerHTML = renderWarehouseColoredHtml(previewName, editingWhColorDraft);
   }
 
   function renderCatalogModalList() {
@@ -2975,6 +3106,20 @@
 
           var bgPickerVal = editingGiftDraft.bgColor === "transparent" ? "#ffffff" : editingGiftDraft.bgColor;
 
+          var curDefWh = item.defaultWarehouse || "";
+          var defWhOpts = '<option value="">— не задан —</option>';
+          for (var dw = 0; dw < catalog.warehouses.length; dw++) {
+            var wName = catalog.warehouses[dw];
+            defWhOpts += '<option value="' + escapeHtml(wName) + '"' + (wName === curDefWh ? " selected" : "") + ">" + escapeHtml(wName) + "</option>";
+          }
+
+          var curDefExec = item.defaultExecutor || "";
+          var defExecOpts = '<option value="">— не задан —</option>';
+          for (var de = 0; de < catalog.types.length; de++) {
+            var eName = catalog.types[de];
+            defExecOpts += '<option value="' + escapeHtml(eName) + '"' + (eName === curDefExec ? " selected" : "") + ">" + escapeHtml(eName) + "</option>";
+          }
+
           html +=
             '<div class="crud-item crud-item-editing">' +
               '<div class="gift-edit-panel">' +
@@ -2991,6 +3136,10 @@
                   '<label class="gift-style-field">Заливка <input type="color" class="status-color-picker" id="catInlineBgInput" value="' + escapeHtml(bgPickerVal) + '"></label>' +
                   '<label class="gift-style-field">Цвет шрифта <input type="color" class="status-color-picker" id="catInlineTextInput" value="' + escapeHtml(editingGiftDraft.textColor || "#1e3a8a") + '"></label>' +
                   '<label class="gift-style-field">Шрифт <select id="catInlineFontSelect" class="ui-select gift-font-select">' + fontOptsHtml + "</select></label>" +
+                "</div>" +
+                '<div class="gift-binding-controls">' +
+                  '<label class="gift-binding-field">Склад по умолчанию <select id="catInlineDefWhSelect" class="ui-select">' + defWhOpts + "</select></label>" +
+                  '<label class="gift-binding-field">Исполнитель по умолчанию <select id="catInlineDefExecSelect" class="ui-select">' + defExecOpts + "</select></label>" +
                 "</div>" +
                 '<div class="crud-btns" style="justify-content: flex-end;">' +
                   '<button type="button" class="crud-btn" style="background: var(--brand-green-dark); color: #fff; border-color: var(--brand-green-dark);" data-cat-save="' + i + '">Сохранить</button>' +
@@ -3033,28 +3182,57 @@
               "</div>" +
             "</div>";
         } else {
+          if (!editingWhColorDraft) {
+            editingWhColorDraft = getWarehouseColor(item);
+          }
+          var whSwatchesHtml = "";
+          for (var wc = 0; wc < EXECUTOR_TEXT_COLORS.length; wc++) {
+            var wcObj = EXECUTOR_TEXT_COLORS[wc];
+            var wcMatch = editingWhColorDraft.toLowerCase() === wcObj.hex.toLowerCase();
+            whSwatchesHtml +=
+              '<button type="button" class="gift-theme-btn' + (wcMatch ? " is-selected" : "") + '" ' +
+              'style="background-color: #ffffff; color: ' + wcObj.hex + '; border-color: ' + wcObj.hex + ';" ' +
+              'title="' + escapeHtml(wcObj.title) + '" ' +
+              'data-wh-color="' + wcObj.hex + '">Аа</button>';
+          }
           html +=
             '<div class="crud-item crud-item-editing">' +
-              '<div class="crud-edit-fields">' +
-                '<input type="text" class="ui-input" id="catInlineNameInput" value="' + escapeHtml(item) + '">' +
-              "</div>" +
-              '<div class="crud-btns">' +
-                '<button type="button" class="crud-btn" style="background: var(--brand-green-dark); color: #fff; border-color: var(--brand-green-dark);" data-cat-save="' + i + '">Сохранить</button>' +
-                '<button type="button" class="crud-btn" data-cat-cancel="1">Отмена</button>' +
+              '<div class="gift-edit-panel">' +
+                '<div class="gift-edit-preview-row">' +
+                  '<span class="muted-text" style="font-size: 12px;">Предпросмотр:</span>' +
+                  '<div id="catWhLivePreview">' + renderWarehouseColoredHtml(item, editingWhColorDraft) + "</div>" +
+                "</div>" +
+                '<div class="gift-edit-top">' +
+                  '<input type="text" class="ui-input" id="catInlineNameInput" style="flex: 1; min-width: 180px; height: 36px;" value="' + escapeHtml(item) + '">' +
+                "</div>" +
+                '<div class="gift-theme-swatches">' + whSwatchesHtml + "</div>" +
+                '<div class="gift-style-controls">' +
+                  '<label class="gift-style-field">Цвет ярлыка <input type="color" class="status-color-picker" id="catInlineWhColorInput" value="' + escapeHtml(editingWhColorDraft) + '"></label>' +
+                "</div>" +
+                '<div class="crud-btns" style="justify-content: flex-end;">' +
+                  '<button type="button" class="crud-btn" style="background: var(--brand-green-dark); color: #fff; border-color: var(--brand-green-dark);" data-cat-save="' + i + '">Сохранить</button>' +
+                  '<button type="button" class="crud-btn" data-cat-cancel="1">Отмена</button>' +
+                "</div>" +
               "</div>" +
             "</div>";
         }
       } else {
         var label = "";
         if (activeCatalogTab === "gifts") {
-          label = renderGiftBadgeHtml(item.name) + ' <span class="muted-text" style="font-weight: 600; margin-left: 6px;">' + formatMoney(item.price) + "</span>";
+          var bindParts = [];
+          if (item.defaultWarehouse) bindParts.push("Склад: " + renderWarehouseColoredHtml(item.defaultWarehouse));
+          if (item.defaultExecutor) bindParts.push("Исп.: " + renderExecutorColoredHtml(item.defaultExecutor));
+          label =
+            renderGiftBadgeHtml(item.name) +
+            ' <span class="muted-text" style="font-weight: 600; margin-left: 6px;">' + formatMoney(item.price) + "</span>" +
+            (bindParts.length ? '<span class="gift-binding-meta">· ' + bindParts.join(" · ") + "</span>" : "");
         } else if (activeCatalogTab === "types") {
           label = renderExecutorColoredHtml(item);
         } else {
-          label = escapeHtml(item);
+          label = renderWarehouseColoredHtml(item);
         }
 
-        var editLabel = (activeCatalogTab === "gifts" || activeCatalogTab === "types") ? "Цвет / Изм." : "Изменить";
+        var editLabel = "Цвет / Изм.";
 
         html +=
           '<div class="crud-item">' +
@@ -3146,12 +3324,16 @@
       }
 
       var styleToSave = editingGiftDraft || getGiftVisualStyle(oldGiftName);
+      var defWhSel = document.getElementById("catInlineDefWhSelect");
+      var defExecSel = document.getElementById("catInlineDefExecSelect");
       catalog.gifts[idx] = {
         name: newName,
         price: newPrice,
         bgColor: styleToSave.bgColor,
         textColor: styleToSave.textColor,
-        fontStyle: styleToSave.fontStyle || "default"
+        fontStyle: styleToSave.fontStyle || "default",
+        defaultWarehouse: defWhSel ? String(defWhSel.value || "").trim() : (catalog.gifts[idx].defaultWarehouse || ""),
+        defaultExecutor: defExecSel ? String(defExecSel.value || "").trim() : (catalog.gifts[idx].defaultExecutor || "")
       };
 
       if (oldGiftName !== newName) {
@@ -3193,6 +3375,12 @@
           delete catalog.executorColors[oldVal];
         }
         catalog.executorColors[newName] = editingExecColorDraft || getExecutorTextColor(oldVal);
+      } else if (activeCatalogTab === "warehouses") {
+        if (!catalog.warehouseColors) catalog.warehouseColors = {};
+        if (oldVal !== newName && catalog.warehouseColors[oldVal]) {
+          delete catalog.warehouseColors[oldVal];
+        }
+        catalog.warehouseColors[newName] = editingWhColorDraft || getWarehouseColor(oldVal);
       }
 
       if (oldVal !== newName) {
@@ -3205,11 +3393,21 @@
             modifiedOrders.push(orders[j]);
           }
         }
+        // Обновляем привязки в подарках при переименовании склада или исполнителя
+        for (var gb = 0; gb < catalog.gifts.length; gb++) {
+          if (activeCatalogTab === "types" && catalog.gifts[gb].defaultExecutor === oldVal) {
+            catalog.gifts[gb].defaultExecutor = newName;
+          } else if (activeCatalogTab === "warehouses" && catalog.gifts[gb].defaultWarehouse === oldVal) {
+            catalog.gifts[gb].defaultWarehouse = newName;
+          }
+        }
       }
     }
 
     editingCatalogIndex = null;
     editingGiftDraft = null;
+    editingExecColorDraft = null;
+    editingWhColorDraft = null;
     saveCatalog();
     syncCatalogToCloud();
 
@@ -3315,7 +3513,21 @@
       editingCatalogIndex = parseInt(editIdx, 10);
       editingGiftDraft = null;
       editingExecColorDraft = null;
+      editingWhColorDraft = null;
       renderCatalogModalList();
+      return;
+    }
+
+    var whClr = t.getAttribute("data-wh-color");
+    if (whClr && editingCatalogIndex !== null && activeCatalogTab === "warehouses") {
+      editingWhColorDraft = whClr;
+      var whColorInp = document.getElementById("catInlineWhColorInput");
+      if (whColorInp) whColorInp.value = whClr;
+      var whBtns = catalogItemsList.querySelectorAll(".gift-theme-btn");
+      for (var wb = 0; wb < whBtns.length; wb++) {
+        whBtns[wb].classList.toggle("is-selected", whBtns[wb] === t);
+      }
+      refreshWhLivePreview();
       return;
     }
 
@@ -3353,6 +3565,7 @@
       editingCatalogIndex = null;
       editingGiftDraft = null;
       editingExecColorDraft = null;
+      editingWhColorDraft = null;
       renderCatalogModalList();
       return;
     }
@@ -3376,10 +3589,14 @@
       if (activeCatalogTab === "types" && catalog.executorColors && catalog.executorColors[itemLabel]) {
         delete catalog.executorColors[itemLabel];
       }
+      if (activeCatalogTab === "warehouses" && catalog.warehouseColors && catalog.warehouseColors[itemLabel]) {
+        delete catalog.warehouseColors[itemLabel];
+      }
       arr.splice(idx, 1);
       editingCatalogIndex = null;
       editingGiftDraft = null;
       editingExecColorDraft = null;
+      editingWhColorDraft = null;
       saveCatalog();
       populateOrderDropdowns();
       renderCatalogModalList();
@@ -3421,6 +3638,15 @@
         refreshExecLivePreview();
       } else if (t.id === "catInlineNameInput") {
         refreshExecLivePreview();
+      }
+    }
+
+    if (editingWhColorDraft) {
+      if (t.id === "catInlineWhColorInput") {
+        editingWhColorDraft = t.value;
+        refreshWhLivePreview();
+      } else if (t.id === "catInlineNameInput") {
+        refreshWhLivePreview();
       }
     }
   });

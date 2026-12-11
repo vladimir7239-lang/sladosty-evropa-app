@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261211_w2">
+  <link rel="stylesheet" href="styles.css?v=20261211_o2">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -492,7 +492,10 @@
           <form id="orderForm" class="sheet order-form" autocomplete="off">
             <div class="section-head" style="margin-bottom: 12px;">
               <span class="section-title">Новый заказ (подарки)</span>
-              <button type="button" id="openCatalogBtn" class="btn-link">Справочники</button>
+              <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                <button type="button" id="openOrdersSheetImportBtn" class="btn btn-secondary btn-compact ord-sheet-trigger-btn" title="Распознать список заказов с фото рукописного листа (галерея, камера или Ctrl+V)">📷 Загрузить список с фото</button>
+                <button type="button" id="openCatalogBtn" class="btn-link">Справочники</button>
+              </div>
             </div>
 
             <!-- Номер телефона (только цифры + кнопка цифровой клавиатуры) -->
@@ -1735,6 +1738,95 @@
     </div>
   </div>
 
+  <!-- МОДАЛКА МАССОВОГО ИМПОРТА ЗАКАЗОВ С ФОТО ЛИСТА -->
+  <div id="ordersSheetImportModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="list-dialog ord-sheet-dialog">
+      <div class="modal-head">
+        <span class="modal-title">📷 Импорт заказов с фото листа</span>
+        <button type="button" id="ordSheetCloseBtn" class="modal-close">✕</button>
+      </div>
+
+      <div class="ord-sheet-upload-bar">
+        <div class="ord-sheet-upload-btns">
+          <label class="btn btn-secondary btn-compact" title="Сфотографировать лист заказов на камеру">
+            📷 Камера
+            <input type="file" id="ordSheetCameraInput" accept="image/*" capture="environment" class="wh-sr-file-input">
+          </label>
+          <label class="btn btn-secondary btn-compact" title="Выбрать фото листа из галереи / файлов">
+            🖼 Галерея / Файл
+            <input type="file" id="ordSheetFileInput" accept="image/*" class="wh-sr-file-input">
+          </label>
+          <button type="button" id="ordSheetTogglePhotoBtn" class="btn btn-secondary btn-compact hidden" title="Показать или скрыть оригинал фото листа для сверки">🔍 Фото листа</button>
+        </div>
+        <div id="ordSheetStatusText" class="ord-sheet-status">Выберите фото рукописного листа, снимите на камеру или вставьте через Ctrl+V</div>
+      </div>
+
+      <div id="ordSheetPhotoPanel" class="ord-sheet-photo-panel hidden">
+        <div class="ord-sheet-photo-head">
+          <span>Оригинал фото листа (нажмите на фото, чтобы увеличить / уменьшить)</span>
+          <button type="button" id="ordSheetZoomToggleBtn" class="btn-link" style="font-size: 12px;">Увеличить 2×</button>
+        </div>
+        <div id="ordSheetPhotoScroll" class="ord-sheet-photo-scroll">
+          <img id="ordSheetPhotoPreviewImg" class="ord-sheet-photo-img" src="" alt="Фото листа заказов">
+        </div>
+      </div>
+
+      <div class="ord-sheet-batch-bar">
+        <div class="field-group">
+          <label for="ordSheetExecSelect">Исполнитель (для пачки)</label>
+          <select id="ordSheetExecSelect" class="ui-select"></select>
+        </div>
+        <div class="field-group">
+          <label for="ordSheetWhSelect">Склад (для пачки)</label>
+          <select id="ordSheetWhSelect" class="ui-select"></select>
+        </div>
+        <div class="field-group">
+          <label for="ordSheetStatusSelect">Статус (для пачки)</label>
+          <select id="ordSheetStatusSelect" class="ui-select">
+            <option value="Принят" selected>Принят</option>
+            <option value="Собран">Собран</option>
+            <option value="Выдан">Выдан</option>
+          </select>
+        </div>
+        <div class="ord-sheet-batch-extra">
+          <button type="button" id="ordSheetAddRowBtn" class="btn btn-secondary btn-compact">+ Строка</button>
+        </div>
+      </div>
+
+      <div class="table-wrap ord-sheet-table-wrap">
+        <table class="journal-table ord-sheet-table" id="ordSheetTable">
+          <thead>
+            <tr>
+              <th style="width: 34px; text-align: center;">
+                <input type="checkbox" id="ordSheetSelectAllChk" checked title="Выбрать / снять все">
+              </th>
+              <th style="min-width: 170px;">Телефон</th>
+              <th style="min-width: 175px;">Подарок</th>
+              <th style="width: 78px;">Кол-во</th>
+              <th style="width: 96px;">Цена (₸)</th>
+              <th style="width: 138px;">Дата выдачи</th>
+              <th style="min-width: 165px;">Комментарий / Заметка</th>
+              <th style="width: 36px;"></th>
+            </tr>
+          </thead>
+          <tbody id="ordSheetTableBody">
+            <tr>
+              <td colspan="8" class="empty-state">Загрузите фото листа выше — распознанные заказы появятся здесь для сверки.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="ord-sheet-footer">
+        <div id="ordSheetSummaryText" class="ord-sheet-summary">Выбрано: 0</div>
+        <div class="ord-sheet-footer-btns">
+          <button type="button" id="ordSheetCancelBtn" class="btn btn-secondary">Отмена</button>
+          <button type="button" id="ordSheetSaveBtn" class="btn btn-primary" disabled>Сохранить выбранные (0)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- МОДАЛКА ДИАГРАММЫ ПОДАРКОВ ПО ДНЯМ -->
   <div id="giftsChartModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="list-dialog gifts-chart-dialog">
@@ -1795,7 +1887,7 @@
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="auth.js"></script>
   <script src="app.js?v=20261208_u1"></script>
-  <script src="orders.js?v=20261211_o1"></script>
+  <script src="orders.js?v=20261211_o2"></script>
   <script src="warehouse.js?v=20261211_w2"></script>
   <script src="documents.js?v=20261210_c2"></script>
 </body>

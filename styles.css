@@ -3773,6 +3773,242 @@ body.view-mobile .gift-binding-controls {
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* Массовый импорт заказов с фото листа */
+.ord-sheet-trigger-btn {
+  background: #f5f3ff !important;
+  border-color: #c4b5fd !important;
+  color: #5b21b6 !important;
+  font-weight: 700 !important;
+}
+
+.ord-sheet-trigger-btn:hover {
+  background: #ede9fe !important;
+  border-color: #8b5cf6 !important;
+}
+
+.ord-sheet-dialog {
+  max-width: 1080px !important;
+  width: 96vw !important;
+  max-height: 94vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.ord-sheet-upload-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #f8f5ff;
+  border: 1px solid #ddd6fe;
+  margin-bottom: 10px;
+}
+
+.ord-sheet-upload-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ord-sheet-status {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #5b21b6;
+}
+
+.ord-sheet-status.is-err {
+  color: #b91c1c;
+}
+
+.ord-sheet-status.is-ok {
+  color: var(--brand-green-dark);
+}
+
+.ord-sheet-photo-panel {
+  border: 1px solid #e5ddd0;
+  border-radius: 10px;
+  background: #faf8f4;
+  padding: 8px;
+  margin-bottom: 10px;
+}
+
+.ord-sheet-photo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  margin-bottom: 6px;
+}
+
+.ord-sheet-photo-scroll {
+  max-height: 260px;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 8px;
+  background: #ffffff;
+  text-align: center;
+}
+
+.ord-sheet-photo-img {
+  max-width: 100%;
+  height: auto;
+  display: inline-block;
+  cursor: zoom-in;
+  transition: width 0.15s ease;
+}
+
+.ord-sheet-photo-img.is-zoomed {
+  max-width: none;
+  width: 180%;
+  cursor: zoom-out;
+}
+
+.ord-sheet-batch-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 10px;
+}
+
+.ord-sheet-batch-bar .ui-select {
+  height: 36px;
+  min-height: 36px;
+  font-size: 13px;
+}
+
+.ord-sheet-batch-extra {
+  display: flex;
+  align-items: flex-end;
+}
+
+.ord-sheet-table-wrap {
+  flex: 1;
+  min-height: 160px;
+  max-height: 44vh;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+}
+
+.ord-sheet-table th,
+.ord-sheet-table td {
+  padding: 6px 6px;
+  vertical-align: top;
+}
+
+.ord-sheet-table .ui-input,
+.ord-sheet-table .ui-select {
+  height: 32px;
+  min-height: 32px;
+  font-size: 12.5px;
+  padding: 2px 7px;
+}
+
+.ord-sheet-row.is-dup-db {
+  background: #fef2f2 !important;
+}
+
+.ord-sheet-row.is-dup-sheet {
+  background: #fff7ed !important;
+}
+
+.ord-sheet-row.is-uncertain {
+  background: #fefce8 !important;
+}
+
+.ord-sheet-row.is-unchecked {
+  opacity: 0.52;
+}
+
+.ord-sheet-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.ord-sheet-badge {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.ord-sheet-badge.is-db-dup {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+
+.ord-sheet-badge.is-sheet-dup {
+  background: #ffedd5;
+  color: #9a3412;
+  border: 1px solid #fdba74;
+}
+
+.ord-sheet-badge.is-uncertain {
+  background: #fef08a;
+  color: #854d0e;
+  border: 1px solid #facc15;
+}
+
+.ord-sheet-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.ord-sheet-summary {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.ord-sheet-footer-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+body.view-tablet .ord-sheet-batch-bar {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+body.view-mobile .ord-sheet-dialog {
+  width: 98vw !important;
+  max-width: 98vw !important;
+  padding: 12px 10px;
+}
+
+body.view-mobile .ord-sheet-batch-bar {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+}
+
+body.view-mobile .ord-sheet-footer {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+body.view-mobile .ord-sheet-footer-btns > button {
+  flex: 1;
+}
+
 /* Фильтры по столбцам в таблице Документов */
 .doc-col-filters-row th {
   padding: 5px 6px !important;

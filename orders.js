@@ -3675,6 +3675,658 @@
     }
   });
 
+  // ==================== МАССОВЫЙ ИМПОРТ ЗАКАЗОВ С ФОТО ЛИСТА (OCR) ====================
+  var openOrdersSheetImportBtn = document.getElementById("openOrdersSheetImportBtn");
+  var ordersSheetImportModal = document.getElementById("ordersSheetImportModal");
+  var ordSheetCloseBtn = document.getElementById("ordSheetCloseBtn");
+  var ordSheetCancelBtn = document.getElementById("ordSheetCancelBtn");
+  var ordSheetCameraInput = document.getElementById("ordSheetCameraInput");
+  var ordSheetFileInput = document.getElementById("ordSheetFileInput");
+  var ordSheetTogglePhotoBtn = document.getElementById("ordSheetTogglePhotoBtn");
+  var ordSheetStatusText = document.getElementById("ordSheetStatusText");
+  var ordSheetPhotoPanel = document.getElementById("ordSheetPhotoPanel");
+  var ordSheetPhotoPreviewImg = document.getElementById("ordSheetPhotoPreviewImg");
+  var ordSheetZoomToggleBtn = document.getElementById("ordSheetZoomToggleBtn");
+  var ordSheetExecSelect = document.getElementById("ordSheetExecSelect");
+  var ordSheetWhSelect = document.getElementById("ordSheetWhSelect");
+  var ordSheetStatusSelect = document.getElementById("ordSheetStatusSelect");
+  var ordSheetAddRowBtn = document.getElementById("ordSheetAddRowBtn");
+  var ordSheetSelectAllChk = document.getElementById("ordSheetSelectAllChk");
+  var ordSheetTableBody = document.getElementById("ordSheetTableBody");
+  var ordSheetSummaryText = document.getElementById("ordSheetSummaryText");
+  var ordSheetSaveBtn = document.getElementById("ordSheetSaveBtn");
+
+  var sheetDraftRows = [];
+  var sheetRowSeq = 1;
+  var sheetPhotoDataUrl = "";
+  var sheetBusy = false;
+
+  function setSheetStatus(kind, msg) {
+    if (!ordSheetStatusText) return;
+    ordSheetStatusText.className = "ord-sheet-status" + (kind === "err" ? " is-err" : kind === "ok" ? " is-ok" : "");
+    ordSheetStatusText.textContent = msg;
+  }
+
+  function populateSheetBatchDropdowns() {
+    if (ordSheetExecSelect) {
+      var prevE = ordSheetExecSelect.value || (orderTypeSelect ? orderTypeSelect.value : "");
+      ordSheetExecSelect.innerHTML = "";
+      for (var i = 0; i < catalog.types.length; i++) {
+        var oe = document.createElement("option");
+        oe.value = catalog.types[i];
+        oe.textContent = catalog.types[i];
+        ordSheetExecSelect.appendChild(oe);
+      }
+      if (prevE && catalog.types.indexOf(prevE) !== -1) ordSheetExecSelect.value = prevE;
+    }
+    if (ordSheetWhSelect) {
+      var prevW = ordSheetWhSelect.value || (orderWarehouseSelect ? orderWarehouseSelect.value : "");
+      ordSheetWhSelect.innerHTML = "";
+      for (var j = 0; j < catalog.warehouses.length; j++) {
+        var ow = document.createElement("option");
+        ow.value = catalog.warehouses[j];
+        ow.textContent = catalog.warehouses[j];
+        ordSheetWhSelect.appendChild(ow);
+      }
+      if (prevW && catalog.warehouses.indexOf(prevW) !== -1) ordSheetWhSelect.value = prevW;
+    }
+    if (ordSheetStatusSelect) {
+      ordSheetStatusSelect.value = "Принят";
+    }
+  }
+
+  function matchGiftByPrice(priceNum) {
+    var p = parseIntSafe(priceNum);
+    if (p > 0 && catalog && Array.isArray(catalog.gifts)) {
+      for (var i = 0; i < catalog.gifts.length; i++) {
+        if (parseIntSafe(catalog.gifts[i].price) === p) {
+          return catalog.gifts[i].name;
+        }
+      }
+    }
+    return catalog && catalog.gifts && catalog.gifts.length ? catalog.gifts[0].name : "Подарок";
+  }
+
+  function buildSheetGiftOptionsHtml(selectedGift) {
+    var html = "";
+    var list = (catalog && catalog.gifts) || [];
+    var found = false;
+    for (var i = 0; i < list.length; i++) {
+      var gn = list[i].name;
+      if (gn === selectedGift) found = true;
+      html += '<option value="' + escapeHtml(gn) + '"' + (gn === selectedGift ? " selected" : "") + ">" + escapeHtml(gn) + "</option>";
+    }
+    if (selectedGift && !found) {
+      html = '<option value="' + escapeHtml(selectedGift) + '" selected>' + escapeHtml(selectedGift) + "</option>" + html;
+    }
+    return html;
+  }
+
+  function getDbMatchesForPhone(normPhone) {
+    if (!normPhone || normPhone.length < 5) return [];
+    var hits = [];
+    for (var i = 0; i < orders.length; i++) {
+      var o = orders[i];
+      if (normalizeStatus(o.status) === "Отменён") continue;
+      if (normalizePhone(o.phone) === normPhone) {
+        hits.push(o);
+      }
+    }
+    return hits;
+  }
+
+  function updateSheetRowBadgesAndSummary() {
+    if (!ordSheetTableBody) return;
+
+    // Подсчёт повторов телефонов внутри самого листа
+    var sheetPhoneCounts = {};
+    for (var i = 0; i < sheetDraftRows.length; i++) {
+      var np = normalizePhone(sheetDraftRows[i].phone);
+      if (np && np.length >= 5) {
+        sheetPhoneCounts[np] = (sheetPhoneCounts[np] || 0) + 1;
+      }
+    }
+
+    var selectedCount = 0;
+    var selectedQty = 0;
+    var selectedSum = 0;
+    var allChecked = sheetDraftRows.length > 0;
+
+    for (var j = 0; j < sheetDraftRows.length; j++) {
+      var row = sheetDraftRows[j];
+      var tr = ordSheetTableBody.querySelector('tr[data-sheet-rid="' + row.rid + '"]');
+      var normPh = normalizePhone(row.phone);
+      var dbHits = getDbMatchesForPhone(normPh);
+      var isDbDup = dbHits.length > 0;
+      var isSheetDup = !!(normPh && sheetPhoneCounts[normPh] > 1);
+
+      if (row.checked) {
+        selectedCount++;
+        var rq = Math.max(1, parseIntSafe(row.qty));
+        var rp = Math.max(0, parseIntSafe(row.price));
+        selectedQty += rq;
+        selectedSum += rq * rp;
+      } else {
+        allChecked = false;
+      }
+
+      if (tr) {
+        tr.classList.toggle("is-dup-db", isDbDup);
+        tr.classList.toggle("is-dup-sheet", !isDbDup && isSheetDup);
+        tr.classList.toggle("is-uncertain", !isDbDup && !isSheetDup && !!row.uncertain);
+        tr.classList.toggle("is-unchecked", !row.checked);
+
+        var badgeWrap = tr.querySelector("[data-sheet-badges]");
+        if (badgeWrap) {
+          var bHtml = "";
+          if (isDbDup) {
+            var lastHit = dbHits[dbHits.length - 1];
+            var lastDate = lastHit.deliveryDate ? formatDisplayDate(lastHit.deliveryDate).slice(0, 5) : "—";
+            var lastQty = getOrderTotalQty(lastHit);
+            bHtml +=
+              '<span class="ord-sheet-badge is-db-dup">Уже есть в базе (×' +
+              dbHits.length + ": " + escapeHtml(lastDate) + ", " + formatPlainNumber(lastQty) + " шт.)</span>";
+          }
+          if (isSheetDup) {
+            bHtml += '<span class="ord-sheet-badge is-sheet-dup">Повтор на листе</span>';
+          }
+          if (row.uncertain) {
+            bHtml += '<span class="ord-sheet-badge is-uncertain">⚠ ' + escapeHtml(row.note || "Проверьте цифры") + "</span>";
+          }
+          badgeWrap.innerHTML = bHtml;
+        }
+      }
+    }
+
+    if (ordSheetSelectAllChk) {
+      ordSheetSelectAllChk.checked = allChecked;
+    }
+    if (ordSheetSummaryText) {
+      ordSheetSummaryText.textContent =
+        "Выбрано: " + selectedCount + " из " + sheetDraftRows.length +
+        " · " + formatPlainNumber(selectedQty) + " шт. · " + formatMoney(selectedSum);
+    }
+    if (ordSheetSaveBtn) {
+      ordSheetSaveBtn.disabled = selectedCount === 0 || sheetBusy;
+      ordSheetSaveBtn.textContent = "Сохранить выбранные (" + selectedCount + ")";
+    }
+  }
+
+  function renderSheetDraftTable() {
+    if (!ordSheetTableBody) return;
+    if (!sheetDraftRows.length) {
+      ordSheetTableBody.innerHTML =
+        '<tr><td colspan="8" class="empty-state">Загрузите фото листа выше или добавьте строку вручную.</td></tr>';
+      updateSheetRowBadgesAndSummary();
+      return;
+    }
+
+    var html = "";
+    for (var i = 0; i < sheetDraftRows.length; i++) {
+      var r = sheetDraftRows[i];
+      html +=
+        '<tr class="ord-sheet-row" data-sheet-rid="' + r.rid + '">' +
+          '<td style="text-align: center; padding-top: 10px;">' +
+            '<input type="checkbox" data-sheet-field="checked" ' + (r.checked ? "checked" : "") + ">" +
+          "</td>" +
+          "<td>" +
+            '<input type="tel" class="ui-input" data-sheet-field="phone" inputmode="numeric" value="' + escapeHtml(r.phone) + '" placeholder="8701...">' +
+            '<div class="ord-sheet-badges" data-sheet-badges="1"></div>' +
+          "</td>" +
+          "<td>" +
+            '<select class="ui-select" data-sheet-field="giftName">' + buildSheetGiftOptionsHtml(r.giftName) + "</select>" +
+          "</td>" +
+          "<td>" +
+            '<input type="number" class="ui-input" data-sheet-field="qty" min="1" step="1" inputmode="numeric" value="' + escapeHtml(r.qty) + '">' +
+          "</td>" +
+          "<td>" +
+            '<input type="number" class="ui-input" data-sheet-field="price" min="0" step="1" inputmode="numeric" value="' + escapeHtml(r.price) + '">' +
+          "</td>" +
+          "<td>" +
+            '<input type="date" class="ui-input" data-sheet-field="deliveryDate" value="' + escapeHtml(r.deliveryDate) + '">' +
+          "</td>" +
+          "<td>" +
+            '<input type="text" class="ui-input" data-sheet-field="comment" value="' + escapeHtml(r.comment) + '" placeholder="Комментарий">' +
+          "</td>" +
+          '<td style="text-align: center;">' +
+            '<button type="button" class="row-delete-btn wh-icon-btn" data-sheet-rm="' + r.rid + '" title="Удалить строку">✕</button>' +
+          "</td>" +
+        "</tr>";
+    }
+    ordSheetTableBody.innerHTML = html;
+    updateSheetRowBadgesAndSummary();
+  }
+
+  function findSheetRowByRid(rid) {
+    var num = parseInt(rid, 10);
+    for (var i = 0; i < sheetDraftRows.length; i++) {
+      if (sheetDraftRows[i].rid === num) return sheetDraftRows[i];
+    }
+    return null;
+  }
+
+  function drawSheetSourceToJpeg(source, origW, origH) {
+    var limit = 1200;
+    var w = origW;
+    var h = origH;
+    if (w > limit || h > limit) {
+      if (w >= h) {
+        h = Math.round((h * limit) / w);
+        w = limit;
+      } else {
+        w = Math.round((w * limit) / h);
+        h = limit;
+      }
+    }
+    var canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    var ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(source, 0, 0, w, h);
+    var dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+    return {
+      dataUrl: dataUrl,
+      base64: dataUrl.split(",")[1] || "",
+      width: w,
+      height: h
+    };
+  }
+
+  function compressSheetImageViaObjectUrl(file) {
+    return new Promise(function (resolve, reject) {
+      var URLApi = window.URL || window.webkitURL;
+      var objUrl = URLApi && URLApi.createObjectURL ? URLApi.createObjectURL(file) : "";
+      if (objUrl) {
+        var img = new Image();
+        img.onload = function () {
+          try {
+            var res = drawSheetSourceToJpeg(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
+            try { URLApi.revokeObjectURL(objUrl); } catch (e) {}
+            resolve(res);
+          } catch (err) {
+            try { URLApi.revokeObjectURL(objUrl); } catch (e) {}
+            reject(err);
+          }
+        };
+        img.onerror = function () {
+          try { URLApi.revokeObjectURL(objUrl); } catch (e) {}
+          reject(new Error("image-decode-failed"));
+        };
+        img.src = objUrl;
+        return;
+      }
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error("file-read-failed")); };
+      reader.onload = function (ev) {
+        var img2 = new Image();
+        img2.onload = function () {
+          try {
+            resolve(drawSheetSourceToJpeg(img2, img2.naturalWidth || img2.width, img2.naturalHeight || img2.height));
+          } catch (err) {
+            reject(err);
+          }
+        };
+        img2.onerror = function () { reject(new Error("image-decode-failed")); };
+        img2.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function compressSheetImageFile(file) {
+    if (typeof window.createImageBitmap === "function") {
+      var p;
+      try {
+        p = window.createImageBitmap(file, { resizeWidth: 1200, resizeQuality: "medium" });
+      } catch (syncErr) {
+        p = Promise.reject(syncErr);
+      }
+      return p
+        .catch(function () {
+          return window.createImageBitmap(file);
+        })
+        .then(function (bitmap) {
+          try {
+            var res = drawSheetSourceToJpeg(bitmap, bitmap.width, bitmap.height);
+            if (bitmap.close) bitmap.close();
+            return res;
+          } catch (err) {
+            if (bitmap.close) bitmap.close();
+            throw err;
+          }
+        })
+        .catch(function () {
+          return compressSheetImageViaObjectUrl(file);
+        });
+    }
+    return compressSheetImageViaObjectUrl(file);
+  }
+
+  function processOrderSheetImageFile(file) {
+    if (!file || sheetBusy) return;
+    if (ordersSheetImportModal && ordersSheetImportModal.classList.contains("hidden")) {
+      openOrdersSheetModal();
+    }
+
+    sheetBusy = true;
+    setSheetStatus("", "Сжимаю фото листа...");
+    if (ordSheetSaveBtn) ordSheetSaveBtn.disabled = true;
+
+    compressSheetImageFile(file)
+      .then(function (comp) {
+        sheetPhotoDataUrl = comp.dataUrl;
+        if (ordSheetPhotoPreviewImg) {
+          ordSheetPhotoPreviewImg.src = sheetPhotoDataUrl;
+          ordSheetPhotoPreviewImg.classList.remove("is-zoomed");
+        }
+        if (ordSheetZoomToggleBtn) ordSheetZoomToggleBtn.textContent = "Увеличить 2×";
+        if (ordSheetTogglePhotoBtn) ordSheetTogglePhotoBtn.classList.remove("hidden");
+        if (ordSheetPhotoPanel) ordSheetPhotoPanel.classList.remove("hidden");
+
+        setSheetStatus("", "✨ Распознаю рукописный список заказов через Gemini...");
+
+        var cfg = loadCloudConfig();
+        if (!cfg.url || !cfg.key) throw new Error("Не настроено облако Supabase");
+        var getToken =
+          window.KASSA_AUTH && window.KASSA_AUTH.ensureValidToken
+            ? window.KASSA_AUTH.ensureValidToken()
+            : Promise.resolve(cfg.key);
+
+        var catGiftsPayload = (catalog.gifts || []).map(function (g) {
+          return { name: g.name, price: parseIntSafe(g.price) };
+        });
+
+        return getToken.then(function (authToken) {
+          var fnUrl = cfg.url.replace(/\/+$/, "") + "/functions/v1/lookup-product";
+          return fetch(fnUrl, {
+            method: "POST",
+            headers: {
+              apikey: cfg.key,
+              Authorization: "Bearer " + authToken,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              mode: "orders_sheet",
+              imageBase64: comp.base64,
+              imageMime: "image/jpeg",
+              catalogGifts: catGiftsPayload,
+              defaultYear: new Date().getFullYear()
+            })
+          });
+        });
+      })
+      .then(function (res) {
+        if (!res || !res.ok) {
+          throw new Error("Ошибка сервера (" + (res ? res.status : "сеть") + ")");
+        }
+        return res.json();
+      })
+      .then(function (data) {
+        sheetBusy = false;
+        var list = data && Array.isArray(data.orders) ? data.orders : [];
+        sheetDraftRows = [];
+        for (var i = 0; i < list.length; i++) {
+          var it = list[i];
+          var ph = normalizePhone(it.phone || "");
+          var q = Math.max(1, parseIntSafe(it.qty) || 1);
+          var pr = Math.max(0, parseIntSafe(it.price));
+          var matchedGift = matchGiftByPrice(pr);
+          var finalPrice = pr > 0 ? pr : findGiftCatalogPrice(matchedGift);
+          sheetDraftRows.push({
+            rid: sheetRowSeq++,
+            checked: true,
+            phone: ph,
+            giftName: matchedGift,
+            qty: q,
+            price: finalPrice,
+            deliveryDate: String(it.deliveryDate || "").trim(),
+            comment: String(it.note || "").trim(),
+            uncertain: !!it.uncertain,
+            note: String(it.note || "").trim()
+          });
+        }
+
+        renderSheetDraftTable();
+        if (sheetDraftRows.length) {
+          setSheetStatus("ok", "✓ Распознано заказов: " + sheetDraftRows.length + ". Сверьте цифры и дубликаты перед сохранением.");
+        } else {
+          setSheetStatus("err", "Не удалось найти строки заказов на фото. Попробуйте более чёткое фото.");
+        }
+      })
+      .catch(function (err) {
+        sheetBusy = false;
+        updateSheetRowBadgesAndSummary();
+        setSheetStatus("err", "Ошибка распознавания: " + (err && err.message ? err.message : "проверьте соединение и Edge Function"));
+      });
+  }
+
+  function openOrdersSheetModal() {
+    if (!ordersSheetImportModal) return;
+    populateSheetBatchDropdowns();
+    ordersSheetImportModal.classList.remove("hidden");
+    renderSheetDraftTable();
+  }
+
+  function closeOrdersSheetModal() {
+    if (ordersSheetImportModal) ordersSheetImportModal.classList.add("hidden");
+  }
+
+  if (openOrdersSheetImportBtn) {
+    openOrdersSheetImportBtn.addEventListener("click", openOrdersSheetModal);
+  }
+  if (ordSheetCloseBtn) ordSheetCloseBtn.addEventListener("click", closeOrdersSheetModal);
+  if (ordSheetCancelBtn) ordSheetCancelBtn.addEventListener("click", closeOrdersSheetModal);
+  if (ordersSheetImportModal) {
+    ordersSheetImportModal.addEventListener("click", function (e) {
+      if (e.target === ordersSheetImportModal) closeOrdersSheetModal();
+    });
+  }
+
+  if (ordSheetCameraInput) {
+    ordSheetCameraInput.addEventListener("click", function () { ordSheetCameraInput.value = ""; });
+    ordSheetCameraInput.addEventListener("change", function () {
+      var f = ordSheetCameraInput.files && ordSheetCameraInput.files[0];
+      if (f) processOrderSheetImageFile(f);
+    });
+  }
+  if (ordSheetFileInput) {
+    ordSheetFileInput.addEventListener("click", function () { ordSheetFileInput.value = ""; });
+    ordSheetFileInput.addEventListener("change", function () {
+      var f = ordSheetFileInput.files && ordSheetFileInput.files[0];
+      if (f) processOrderSheetImageFile(f);
+    });
+  }
+
+  if (ordSheetTogglePhotoBtn) {
+    ordSheetTogglePhotoBtn.addEventListener("click", function () {
+      if (!ordSheetPhotoPanel) return;
+      ordSheetPhotoPanel.classList.toggle("hidden");
+    });
+  }
+  function toggleSheetPhotoZoom() {
+    if (!ordSheetPhotoPreviewImg) return;
+    var zoomed = ordSheetPhotoPreviewImg.classList.toggle("is-zoomed");
+    if (ordSheetZoomToggleBtn) ordSheetZoomToggleBtn.textContent = zoomed ? "Уменьшить" : "Увеличить 2×";
+  }
+  if (ordSheetPhotoPreviewImg) ordSheetPhotoPreviewImg.addEventListener("click", toggleSheetPhotoZoom);
+  if (ordSheetZoomToggleBtn) ordSheetZoomToggleBtn.addEventListener("click", toggleSheetPhotoZoom);
+
+  if (ordSheetAddRowBtn) {
+    ordSheetAddRowBtn.addEventListener("click", function () {
+      var defGift = catalog.gifts && catalog.gifts.length ? catalog.gifts[0].name : "Подарок";
+      sheetDraftRows.push({
+        rid: sheetRowSeq++,
+        checked: true,
+        phone: "",
+        giftName: defGift,
+        qty: 1,
+        price: findGiftCatalogPrice(defGift),
+        deliveryDate: "",
+        comment: "",
+        uncertain: false,
+        note: ""
+      });
+      renderSheetDraftTable();
+    });
+  }
+
+  if (ordSheetSelectAllChk) {
+    ordSheetSelectAllChk.addEventListener("change", function () {
+      var val = !!ordSheetSelectAllChk.checked;
+      for (var i = 0; i < sheetDraftRows.length; i++) {
+        sheetDraftRows[i].checked = val;
+      }
+      renderSheetDraftTable();
+    });
+  }
+
+  if (ordSheetTableBody) {
+    ordSheetTableBody.addEventListener("input", function (e) {
+      var t = e.target;
+      if (!t) return;
+      var field = t.getAttribute("data-sheet-field");
+      if (!field) return;
+      var tr = t.closest("tr[data-sheet-rid]");
+      if (!tr) return;
+      var row = findSheetRowByRid(tr.getAttribute("data-sheet-rid"));
+      if (!row) return;
+
+      if (field === "phone") {
+        var clean = String(t.value || "").replace(/[^\d]/g, "");
+        if (t.value !== clean) t.value = clean;
+        row.phone = clean;
+      } else if (field === "qty") {
+        row.qty = Math.max(1, parseIntSafe(t.value) || 1);
+      } else if (field === "price") {
+        row.price = Math.max(0, parseIntSafe(t.value));
+      } else if (field === "comment") {
+        row.comment = String(t.value || "");
+      }
+      updateSheetRowBadgesAndSummary();
+    });
+
+    ordSheetTableBody.addEventListener("change", function (e) {
+      var t = e.target;
+      if (!t) return;
+      var field = t.getAttribute("data-sheet-field");
+      if (!field) return;
+      var tr = t.closest("tr[data-sheet-rid]");
+      if (!tr) return;
+      var row = findSheetRowByRid(tr.getAttribute("data-sheet-rid"));
+      if (!row) return;
+
+      if (field === "checked") {
+        row.checked = !!t.checked;
+      } else if (field === "giftName") {
+        row.giftName = t.value;
+        var catPr = findGiftCatalogPrice(t.value);
+        if (catPr > 0) {
+          row.price = catPr;
+          var prInp = tr.querySelector('[data-sheet-field="price"]');
+          if (prInp) prInp.value = String(catPr);
+        }
+      } else if (field === "deliveryDate") {
+        row.deliveryDate = String(t.value || "").trim();
+      }
+      updateSheetRowBadgesAndSummary();
+    });
+
+    ordSheetTableBody.addEventListener("click", function (e) {
+      var rmId = e.target && e.target.getAttribute("data-sheet-rm");
+      if (!rmId) return;
+      var num = parseInt(rmId, 10);
+      sheetDraftRows = sheetDraftRows.filter(function (r) { return r.rid !== num; });
+      renderSheetDraftTable();
+    });
+  }
+
+  if (ordSheetSaveBtn) {
+    ordSheetSaveBtn.addEventListener("click", function () {
+      var selected = sheetDraftRows.filter(function (r) { return r.checked; });
+      if (!selected.length) return;
+
+      for (var v = 0; v < selected.length; v++) {
+        var sr = selected[v];
+        if (!sr.phone || sr.phone.length < 5) {
+          alert("Укажите корректный номер телефона (минимум 5 цифр) у всех отмеченных строк.");
+          return;
+        }
+        if (!sr.deliveryDate) {
+          alert("Укажите дату выдачи для заказа с телефоном " + sr.phone + ".");
+          return;
+        }
+      }
+
+      var batchExec = ordSheetExecSelect ? (ordSheetExecSelect.value || "") : "";
+      var batchWh = ordSheetWhSelect ? (ordSheetWhSelect.value || "") : "";
+      var batchStatus = normalizeStatus(ordSheetStatusSelect ? ordSheetStatusSelect.value : "Принят");
+      var baseTs = Date.now();
+      var createdOrders = [];
+
+      for (var i = 0; i < selected.length; i++) {
+        var r = selected[i];
+        var qty = Math.max(1, parseIntSafe(r.qty) || 1);
+        var price = Math.max(0, parseIntSafe(r.price));
+        var total = qty * price;
+        var gName = r.giftName || "Подарок";
+        var newOrd = {
+          id: "ord_" + (baseTs + i) + "_" + Math.random().toString(36).slice(2, 6),
+          phone: normalizePhone(r.phone),
+          orderType: batchExec,
+          items: [{ giftName: gName, qty: qty, price: price, total: total }],
+          giftName: gName,
+          qty: qty,
+          price: price,
+          total: total,
+          deliveryDate: r.deliveryDate,
+          warehouse: batchWh,
+          status: batchStatus,
+          comment: String(r.comment || "").trim(),
+          createdAt: baseTs + i
+        };
+        orders.push(newOrd);
+        createdOrders.push(newOrd);
+      }
+
+      saveOrders();
+      checkDuplicatePhone();
+      renderOrdersTable();
+      renderGiftsDashboard();
+
+      for (var c = 0; c < createdOrders.length; c++) {
+        cloudFetch("gift_orders", "POST", mapOrderToCloud(createdOrders[c])).catch(function () {});
+      }
+      syncOrdersToGoogleSheets();
+
+      sheetDraftRows = [];
+      closeOrdersSheetModal();
+    });
+  }
+
+  // Поддержка вставки фото листа через Ctrl+V на вкладке «Заказы» или при открытой модалке импорта
+  document.addEventListener("paste", function (e) {
+    var tabOrdersEl = document.getElementById("tab-orders");
+    var modalOpen = ordersSheetImportModal && !ordersSheetImportModal.classList.contains("hidden");
+    var ordersTabActive = tabOrdersEl && tabOrdersEl.classList.contains("active");
+    if (!modalOpen && !ordersTabActive) return;
+
+    var clip = e.clipboardData || window.clipboardData;
+    if (!clip || !clip.items) return;
+    for (var i = 0; i < clip.items.length; i++) {
+      var item = clip.items[i];
+      if (item && item.type && item.type.indexOf("image/") === 0) {
+        var file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          processOrderSheetImageFile(file);
+          break;
+        }
+      }
+    }
+  });
+
   // Обновление вкладок при переключении
   var navBtns = document.querySelectorAll(".tab-btn");
   for (var nb = 0; nb < navBtns.length; nb++) {

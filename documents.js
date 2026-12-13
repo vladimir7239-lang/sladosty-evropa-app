@@ -2133,6 +2133,147 @@
     });
   }
 
+  // ==================== МОСТ ДАННЫХ ДЛЯ ИИ-ПОМОЩНИКА (KASSA_BRIDGE) ====================
+  window.KASSA_BRIDGE = window.KASSA_BRIDGE || {};
+  window.KASSA_BRIDGE.documents = {
+    getContext: function () {
+      var pendingSum = 0;
+      var paidSum = 0;
+      var allSum = 0;
+      var esfPendingCount = 0;
+      var list = [];
+
+      for (var i = 0; i < docs.length; i++) {
+        var d = docs[i];
+        var s = parseNum(d.totalSum);
+        allSum += s;
+        if (d.status === "Оплачен" || d.status === "Документы выданы") {
+          paidSum += s;
+        } else {
+          pendingSum += s;
+        }
+        var curEsf = d.esfStatus || "Не выставлена";
+        if (curEsf !== "Выставлена") esfPendingCount++;
+
+        var esfDays = null;
+        if (d.waybillDate && curEsf !== "Выставлена" && typeof getDocEsfDaysLeft === "function") {
+          var dl = getDocEsfDaysLeft(d);
+          if (dl < 9000) esfDays = dl;
+        }
+
+        list.push({
+          docNumber: d.docNumber,
+          invoiceDate: d.invoiceDate || "",
+          waybillDate: d.waybillDate || "",
+          buyerName: d.buyerName || "",
+          buyerBin: d.buyerBin || "",
+          totalSum: Math.round(s),
+          status: d.status || "Счёт выставлен",
+          esfStatus: curEsf,
+          esfDaysLeft: esfDays,
+          comment: String(d.comment || "").slice(0, 60),
+          items: (d.items || []).slice(0, 8).map(function (it) {
+            return { name: it.name || "", qty: parseNum(it.qty), price: parseNum(it.price) };
+          })
+        });
+      }
+
+      return {
+        totals: {
+          count: docs.length,
+          pendingSum: Math.round(pendingSum),
+          paidSum: Math.round(paidSum),
+          allSum: Math.round(allSum),
+          esfPendingCount: esfPendingCount
+        },
+        documents: list.slice(0, 100)
+      };
+    },
+    checkDuplicateBin: function (binStr) {
+      var digits = String(binStr || "").replace(/\D+/g, "");
+      if (digits.length < 6) return [];
+      var matches = [];
+      for (var i = 0; i < docs.length; i++) {
+        var db = String(docs[i].buyerBin || "").replace(/\D+/g, "");
+        if (db && db === digits) {
+          matches.push({
+            id: docs[i].id,
+            docNumber: docs[i].docNumber,
+            buyerName: docs[i].buyerName || "",
+            invoiceDate: docs[i].invoiceDate || "",
+            totalSum: parseNum(docs[i].totalSum),
+            status: docs[i].status || ""
+          });
+        }
+      }
+      return matches;
+    },
+    addDocumentCompanies: function (items) {
+      if (!Array.isArray(items) || !items.length) return [];
+      var todayIso = toIsoDate(new Date());
+      var baseTs = Date.now();
+      var created = [];
+
+      for (var i = 0; i < items.length; i++) {
+        var r = items[i] || {};
+        var bName = String(r.buyerName || "").trim();
+        if (!bName) continue;
+
+        var rawItems = Array.isArray(r.items) && r.items.length
+          ? r.items
+          : [{ name: "Новогодний подарок", unit: "шт.", qty: 1, price: 0 }];
+
+        var cleanItems = [];
+        var totalSum = 0;
+        for (var j = 0; j < rawItems.length; j++) {
+          var it = rawItems[j] || {};
+          var qty = Math.max(0.01, parseNum(it.qty) || 1);
+          var price = Math.max(0, parseNum(it.price) || 0);
+          var sum = Math.round(qty * price * 100) / 100;
+          totalSum += sum;
+          cleanItems.push({
+            code: String(it.code || "").trim(),
+            name: String(it.name || "Новогодний подарок").trim(),
+            unit: String(it.unit || "шт.").trim(),
+            qty: qty,
+            price: price,
+            sum: sum
+          });
+        }
+
+        var docObj = {
+          id: "doc_" + (baseTs + i) + "_" + Math.floor(Math.random() * 1000),
+          docNumber: getNextDocNumber(),
+          invoiceDate: String(r.invoiceDate || "").trim() || todayIso,
+          waybillDate: String(r.waybillDate || "").trim(),
+          status: String(r.status || "Счёт выставлен").trim() || "Счёт выставлен",
+          esfStatus: String(r.esfStatus || "Не выставлена").trim() || "Не выставлена",
+          buyerName: bName,
+          buyerBin: String(r.buyerBin || "").replace(/\D+/g, "").slice(0, 12),
+          buyerPhone: String(r.buyerPhone || "").trim(),
+          buyerAddress: String(r.buyerAddress || "").trim(),
+          comment: String(r.comment || "").trim(),
+          proxyNumber: String(r.proxyNumber || "").trim(),
+          proxyDate: String(r.proxyDate || "").trim(),
+          proxyIssued: String(r.proxyHolder || r.proxyIssued || "").trim(),
+          items: cleanItems,
+          totalSum: Math.round(totalSum * 100) / 100,
+          createdAt: baseTs + i
+        };
+
+        docs.push(docObj);
+        created.push(docObj);
+      }
+
+      if (created.length) {
+        saveDocs();
+        renderDocsTable();
+        resetDocForm();
+      }
+      return created;
+    }
+  };
+
   // Инициализация
   resetDocForm();
   renderDocsTable();

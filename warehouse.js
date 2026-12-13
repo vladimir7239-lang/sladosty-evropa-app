@@ -5651,6 +5651,208 @@
     });
   }
 
+  // ==================== МОСТ ДАННЫХ ДЛЯ ИИ-ПОМОЩНИКА (KASSA_BRIDGE) ====================
+  window.KASSA_BRIDGE = window.KASSA_BRIDGE || {};
+  window.KASSA_BRIDGE.warehouse = {
+    getContext: function () {
+      var stockMap = {};
+      var totalIn = 0;
+      var totalOut = 0;
+      var noPriceCount = 0;
+      var sorted = entries.slice().sort(function (a, b) {
+        return String(b.date || "").localeCompare(String(a.date || ""));
+      });
+      var recent = [];
+
+      for (var i = 0; i < sorted.length; i++) {
+        var e = sorted[i];
+        var isOut = e.type === "out";
+        if (isOut) {
+          totalOut += parseNum(e.expense);
+        } else {
+          var tSum = parseNum(e.total);
+          totalIn += tSum;
+          if (parseNum(e.price) <= 0) noPriceCount++;
+          var pKey = String(e.name || "").trim();
+          if (pKey) {
+            if (!stockMap[pKey]) stockMap[pKey] = { name: pKey, boxes: 0, units: 0, totalSum: 0, lastPrice: 0, supplier: "" };
+            var bx = parseNum(e.boxes);
+            var pb = parseNum(e.perBox);
+            stockMap[pKey].boxes += bx;
+            stockMap[pKey].units += bx * pb;
+            stockMap[pKey].totalSum += tSum;
+            if (!stockMap[pKey].lastPrice && parseNum(e.price) > 0) stockMap[pKey].lastPrice = parseNum(e.price);
+            if (!stockMap[pKey].supplier && e.supplier) stockMap[pKey].supplier = e.supplier;
+          }
+        }
+        if (recent.length < 60) {
+          recent.push({
+            date: e.date || "",
+            type: isOut ? "out" : "in",
+            supplier: e.supplier || "",
+            name: e.name || "",
+            boxes: parseNum(e.boxes),
+            perBox: parseNum(e.perBox),
+            price: parseNum(e.price),
+            total: parseNum(e.total),
+            expense: parseNum(e.expense),
+            comment: String(e.comment || "").slice(0, 60)
+          });
+        }
+      }
+
+      var prodSummary = [];
+      for (var pk in stockMap) {
+        if (Object.prototype.hasOwnProperty.call(stockMap, pk)) {
+          prodSummary.push(stockMap[pk]);
+        }
+      }
+      prodSummary.sort(function (a, b) { return a.units - b.units; });
+
+      var catProds = (products || []).slice(0, 120).map(function (p) {
+        return {
+          name: p.name,
+          supplier: p.supplier || "",
+          perBox: parseNum(p.perBox),
+          price: parseNum(p.price)
+        };
+      });
+
+      return {
+        suppliers: (suppliers || []).slice(),
+        totals: {
+          entriesCount: entries.length,
+          productsCount: products.length,
+          totalIn: Math.round(totalIn),
+          totalOut: Math.round(totalOut),
+          balance: Math.round(totalIn - totalOut),
+          noPriceCount: noPriceCount
+        },
+        stockSummary: prodSummary.slice(0, 100),
+        products: catProds,
+        recentEntries: recent
+      };
+    },
+    findSimilarProducts: function (name) {
+      if (typeof findSimilarProductsInCatalog === "function") {
+        return findSimilarProductsInCatalog(name).map(function (p) {
+          return {
+            name: p.name,
+            supplier: p.supplier || "",
+            perBox: parseNum(p.perBox),
+            price: parseNum(p.price)
+          };
+        });
+      }
+      var exact = findProductByName(name);
+      return exact ? [{ name: exact.name, supplier: exact.supplier || "", perBox: parseNum(exact.perBox), price: parseNum(exact.price) }] : [];
+    },
+    addWarehouseEntries: function (items) {
+      if (!Array.isArray(items) || !items.length) return [];
+      var todayIso = toIsoDate(new Date());
+      var baseTs = Date.now();
+      var created = [];
+
+      for (var i = 0; i < items.length; i++) {
+        var r = items[i] || {};
+        var isOut = String(r.type || "in").toLowerCase() === "out";
+        var dateIso = String(r.date || "").trim() || todayIso;
+        var sup = String(r.supplier || "").trim() || (suppliers && suppliers[0]) || "Основной склад";
+        var name = String(r.name || "").trim();
+        if (!name && !isOut) continue;
+
+        if (sup && suppliers.indexOf(sup) === -1) {
+          suppliers.push(sup);
+          saveSuppliers();
+        }
+
+        var entryObj;
+        if (isOut) {
+          var expAmt = Math.max(0, Math.round(parseNum(r.expense || r.total || r.price)));
+          entryObj = {
+            id: "wh_" + (baseTs + i) + "_" + Math.floor(Math.random() * 1000),
+            type: "out",
+            date: dateIso,
+            supplier: sup,
+            name: name || "Расход",
+            boxes: 0,
+            perBox: 0,
+            price: 0,
+            total: 0,
+            expense: expAmt,
+            comment: String(r.comment || "").trim(),
+            createdAt: baseTs + i
+          };
+        } else {
+          var boxes = Math.max(1, parseNum(r.boxes) || 1);
+          var perBox = Math.max(1, parseNum(r.perBox) || 1);
+          var price = Math.max(0, parseNum(r.price) || 0);
+          var total = Math.round(boxes * perBox * price);
+
+          var prod = findProductByName(name);
+          if (!prod) {
+            prod = {
+              name: name,
+              supplier: sup,
+              perBox: perBox,
+              perBoxDate: dateIso,
+              perBoxHistory: [{ value: perBox, date: dateIso }],
+              price: price,
+              priceDate: dateIso,
+              priceHistory: price > 0 ? [{ value: price, date: dateIso }] : [],
+              barcodeItem: "",
+              barcodeBox: "",
+              barcodeItems: [],
+              barcodeBoxes: [],
+              photoUrl: ""
+            };
+            products.push(prod);
+          } else {
+            if (sup && !prod.supplier) prod.supplier = sup;
+            if (perBox > 0) {
+              prod.perBox = perBox;
+              prod.perBoxDate = dateIso;
+              prod.perBoxHistory = recordHistoryValue(prod.perBoxHistory, perBox, dateIso);
+            }
+            if (price > 0) {
+              prod.price = price;
+              prod.priceDate = dateIso;
+              prod.priceHistory = recordHistoryValue(prod.priceHistory, price, dateIso);
+            }
+          }
+          saveProducts();
+
+          entryObj = {
+            id: "wh_" + (baseTs + i) + "_" + Math.floor(Math.random() * 1000),
+            type: "in",
+            date: dateIso,
+            supplier: sup,
+            name: prod.name,
+            boxes: boxes,
+            perBox: perBox,
+            price: price,
+            total: total,
+            expense: 0,
+            comment: String(r.comment || "").trim(),
+            createdAt: baseTs + i
+          };
+        }
+
+        entries.push(entryObj);
+        created.push(entryObj);
+        syncWhEntryToCloud(entryObj);
+      }
+
+      if (created.length) {
+        saveEntries();
+        syncWarehouseToGoogleSheets();
+        populateDropdowns();
+        renderWarehouseTable();
+      }
+      return created;
+    }
+  };
+
   // Инициализация и синхронизация с облаком Supabase
   populateBoxesDropdown();
   populateDropdowns();

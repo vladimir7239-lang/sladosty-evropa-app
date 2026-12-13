@@ -2550,6 +2550,179 @@
     }
   });
 
+  // ==================== МОСТ ДАННЫХ ДЛЯ ИИ-ПОМОЩНИКА (KASSA_BRIDGE) ====================
+  window.KASSA_BRIDGE = window.KASSA_BRIDGE || {};
+  window.KASSA_BRIDGE.journal = {
+    getContext: function () {
+      var list = entries.slice().sort(function (a, b) {
+        return String(b.date || "").localeCompare(String(a.date || ""));
+      });
+      var sumRev = 0, sumCash = 0, sumCard = 0, sumTr = 0, sumExp = 0, sumSal = 0;
+      var byMonth = {};
+      var compact = [];
+      for (var i = 0; i < list.length; i++) {
+        var e = list[i];
+        var cardT = sumTerminalsObject(e.terminals || {});
+        var cashV = parseAmount(e.cash);
+        var trV = parseAmount(e.transfer);
+        var totV = cashV + cardT + trV;
+        var expV = parseAmount(e.expense);
+        var salV = parseAmount(e.salary);
+        sumRev += totV;
+        sumCash += cashV;
+        sumCard += cardT;
+        sumTr += trV;
+        sumExp += expV;
+        sumSal += salV;
+
+        var ym = String(e.date || "").slice(0, 7) || "unknown";
+        if (!byMonth[ym]) {
+          byMonth[ym] = { shifts: 0, revenue: 0, cash: 0, card: 0, transfer: 0, expense: 0, salary: 0 };
+        }
+        byMonth[ym].shifts += 1;
+        byMonth[ym].revenue += totV;
+        byMonth[ym].cash += cashV;
+        byMonth[ym].card += cardT;
+        byMonth[ym].transfer += trV;
+        byMonth[ym].expense += expV;
+        byMonth[ym].salary += salV;
+
+        if (compact.length < 60) {
+          compact.push({
+            date: e.date || "",
+            cashier: e.cashier || "",
+            cash: cashV,
+            card: cardT,
+            transfer: trV,
+            total: totV,
+            expense: expV,
+            salary: salV,
+            comment: String(e.comment || "").slice(0, 80)
+          });
+        }
+      }
+      return {
+        today: toIsoDate(new Date()),
+        cashiers: (settings && settings.cashiers) ? settings.cashiers.slice() : [],
+        terminals: (settings && settings.terminals) ? settings.terminals.slice() : [],
+        openingBalance: parseAmount(settings && settings.openingBalance),
+        totals: {
+          shifts: list.length,
+          revenue: sumRev,
+          cash: sumCash,
+          card: sumCard,
+          transfer: sumTr,
+          expense: sumExp,
+          salary: sumSal
+        },
+        byMonth: byMonth,
+        recentShifts: compact
+      };
+    },
+    checkDuplicateDate: function (dateIso) {
+      var d = String(dateIso || "").trim();
+      if (!d) return null;
+      for (var i = 0; i < entries.length; i++) {
+        if (entries[i].date === d) {
+          return {
+            id: entries[i].id,
+            date: entries[i].date,
+            cashier: entries[i].cashier || "",
+            total: parseAmount(entries[i].cash) + sumTerminalsObject(entries[i].terminals || {}) + parseAmount(entries[i].transfer)
+          };
+        }
+      }
+      return null;
+    },
+    addShift: function (item) {
+      if (!item) return null;
+      var dateVal = String(item.date || "").trim() || toIsoDate(new Date());
+      var staffArr = Array.isArray(item.staff) ? item.staff : (item.cashier ? [item.cashier] : []);
+      var cashierDisplay = staffArr.length ? staffArr.join(" + ") : (settings.cashiers[0] || "Сотрудник");
+
+      var cashVal = parseAmount(item.cash);
+      var terminalsObj = {};
+      var termNames = (settings && settings.terminals && settings.terminals.length) ? settings.terminals : ["Kaspi QR", "Терминал"];
+      if (Array.isArray(item.terminals) && item.terminals.length) {
+        for (var t = 0; t < item.terminals.length; t++) {
+          var tn = String(item.terminals[t].name || termNames[0]).trim();
+          var ta = parseAmount(item.terminals[t].amount);
+          if (tn && ta > 0) terminalsObj[tn] = ta;
+        }
+      } else {
+        var qrVal = parseAmount(item.kaspiQr);
+        var cardVal = parseAmount(item.card);
+        if (qrVal > 0) terminalsObj[termNames[0] || "Kaspi QR"] = qrVal;
+        if (cardVal > 0) {
+          var secondTerm = termNames[1] || termNames[0] || "Терминал";
+          terminalsObj[secondTerm] = (terminalsObj[secondTerm] || 0) + cardVal;
+        }
+      }
+
+      var transferVal = parseAmount(item.transfer);
+      var transfersList = transferVal > 0 ? [{ amount: transferVal, note: "" }] : [];
+
+      var expensesList = [];
+      var expenseVal = 0;
+      if (Array.isArray(item.expenses) && item.expenses.length) {
+        for (var ei = 0; ei < item.expenses.length; ei++) {
+          var ea = parseAmount(item.expenses[ei].amount);
+          var en = String(item.expenses[ei].label || item.expenses[ei].note || "").trim();
+          if (ea > 0) {
+            expensesList.push({ amount: ea, note: en });
+            expenseVal += ea;
+          }
+        }
+      } else if (parseAmount(item.expense) > 0) {
+        expenseVal = parseAmount(item.expense);
+        expensesList.push({ amount: expenseVal, note: "" });
+      }
+
+      var salVal = 0;
+      if (Array.isArray(item.salaryPaid) && item.salaryPaid.length) {
+        for (var si = 0; si < item.salaryPaid.length; si++) {
+          salVal += parseAmount(item.salaryPaid[si].amount);
+        }
+      } else {
+        salVal = parseAmount(item.salary);
+      }
+
+      if (transfersList.length) terminalsObj.__transfers = transfersList;
+      if (expensesList.length) terminalsObj.__expenses = expensesList;
+
+      var cardTotalVal = sumTerminalsObject(terminalsObj);
+      var totalVal = cashVal + cardTotalVal + transferVal;
+
+      var payload = {
+        id: "e_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
+        createdAt: Date.now(),
+        date: dateVal,
+        cashier: cashierDisplay,
+        cash: cashVal,
+        terminals: terminalsObj,
+        transfer: transferVal,
+        transferFrom: "",
+        transfers: transfersList,
+        salary: salVal,
+        salaryFromCash: salVal > 0,
+        salaryBreakdown: "",
+        salarySplit: { calculated: computeSalaryFromFormula(totalVal), cashTotal: salVal, transferTotal: 0 },
+        expense: expenseVal,
+        expenses: expensesList,
+        comment: String(item.comment || "").trim()
+      };
+
+      entries.push(payload);
+      saveEntries();
+      cloudUpsertEntry(payload);
+      syncToGoogleSheets();
+      renderJournal();
+      updateLiveCalculation();
+      checkDuplicateDate();
+      return payload;
+    }
+  };
+
   // Инициализация
   initDatePicker();
   populateCashierSelects();

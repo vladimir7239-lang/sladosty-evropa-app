@@ -65,7 +65,18 @@ Deno.serve(async (req: Request) => {
     });
   }
 
-  let body: { mode?: string; barcode?: string; query?: string; imageBase64?: string; imageMime?: string } = {};
+  let body: {
+    mode?: string;
+    barcode?: string;
+    query?: string;
+    message?: string;
+    history?: Array<{ role?: string; text?: string }>;
+    context?: Record<string, unknown>;
+    imageBase64?: string;
+    imageMime?: string;
+    catalogGifts?: Array<{ name?: string; price?: number }>;
+    defaultYear?: number;
+  } = {};
   try {
     body = await req.json();
   } catch {
@@ -80,6 +91,308 @@ Deno.serve(async (req: Request) => {
   const query = String(body.query || "").trim();
   const imageBase64 = String(body.imageBase64 || "").replace(/^data:[^;]+;base64,/, "").trim();
   const imageMime = String(body.imageMime || "image/jpeg").trim() || "image/jpeg";
+
+  // Режим универсального ИИ-помощника портала (аналитика + заполнение таблиц с подтверждением)
+  if (reqMode === "ai_assistant") {
+    const userMessage = String(body.message || "").trim();
+    if (!userMessage && !imageBase64) {
+      return new Response(
+        JSON.stringify({ status: "answer", message: "Напишите вопрос или прикрепите фото/скриншот." }),
+        { status: 200, headers: corsHeaders }
+      );
+    }
+
+    const portalContext = body.context && typeof body.context === "object" ? body.context : {};
+    let contextStr = "";
+    try {
+      contextStr = JSON.stringify(portalContext);
+      if (contextStr.length > 65000) {
+        contextStr = contextStr.slice(0, 65000) + "...(truncated)";
+      }
+    } catch {
+      contextStr = "{}";
+    }
+
+    const assistantSys =
+      "Ты умный ИИ-помощник бизнес-портала «Sladosty Evropa» (Казахстан, валюта тенге ₸). " +
+      "Ты помогаешь владельцу и сотрудникам: (А) отвечаешь на вопросы и делаешь точную аналитику по данным портала (Заказы/Подарки, Журнал смен, Склад, Документы), " +
+      "и (Б) подготавливаешь структурированные операции для добавления записей по тексту и/или фото/скриншоту.\n\n" +
+      "АКТУАЛЬНЫЙ СРЕЗ ДАННЫХ ПОРТАЛА (JSON):\n" +
+      contextStr + "\n\n" +
+      "СТРОГИЕ ПРАВИЛА:\n" +
+      "1. ВСЕГДА возвращай ТОЛЬКО чистый JSON (без markdown-блоков ```json и без лишнего текста снаружи JSON).\n" +
+      "2. Выбирай ровно один из 3 статусов:\n" +
+      "   A) {\"status\":\"answer\",\"message\":\"...\"}\n" +
+      "      — для любых вопросов, сводок, подсчётов, аналитики и поиска по данным. " +
+      "      Считай и отвечай СТРОГО по переданному JSON данных портала. НИКОГДА не выдумывай цифры, даты, телефоны или компании. " +
+      "      Если данных за указанный период нет — прямо скажи об этом. Форматируй суммы с пробелами и символом ₸, делай списки и итоги.\n" +
+      "   B) {\"status\":\"clarify\",\"message\":\"...\",\"options\":[\"Вариант 1\",\"Вариант 2\"]}\n" +
+      "      — когда пользователь хочет добавить/заполнить записи (или прислал фото/текст на внесение), но не хватает критичных полей (например, непонятно в какой раздел вносить, нечитаемая цифра на фото, нет цены или количества, непонятно какой подарок/склад или есть риск дубля). " +
+      "      Задавай короткие понятные вопросы. Поле options (массив до 4 коротких кнопок-ответов) — опционально.\n" +
+      "   C) {\"status\":\"ready\",\"summary\":\"Краткое понятное описание плана на русском\",\"actions\":[...]}\n" +
+      "      — когда все данные для записи собраны и можно показать карточку подтверждения пользователю. Клиент САМ дополнительно проверит дубли и спросит подтверждение перед записью.\n\n" +
+      "3. ДОПУСТИМЫЕ ТИПЫ ДЕЙСТВИЙ В actions (массив):\n" +
+      "   - {\"type\":\"add_orders\",\"items\":[{\"phone\":\"8701...\",\"clientName\":\"\",\"giftName\":\"Подарок 3500\",\"qty\":10,\"price\":3500,\"deliveryDate\":\"YYYY-MM-DD\",\"executor\":\"\",\"warehouse\":\"\",\"status\":\"Принят\",\"paymentType\":\"Наличные\",\"paidAmount\":0,\"comment\":\"\"}]}\n" +
+      "     (подбирай giftName, price, warehouse, executor из справочников в context; телефон — только цифры; deliveryDate — YYYY-MM-DD с годом из context.today).\n" +
+      "   - {\"type\":\"add_warehouse_entries\",\"items\":[{\"type\":\"in\",\"date\":\"YYYY-MM-DD\",\"supplier\":\"\",\"name\":\"\",\"boxes\":1,\"perBox\":24,\"price\":0,\"comment\":\"\"}]}\n" +
+      "     (type: \"in\" для прихода или \"out\" для расхода; если товар уже есть в context.warehouse.products — используй точное название из каталога).\n" +
+      "   - {\"type\":\"add_document_company\",\"items\":[{\"buyerName\":\"ТОО ...\",\"buyerBin\":\"12 цифр\",\"buyerAddress\":\"\",\"buyerPhone\":\"\",\"invoiceDate\":\"YYYY-MM-DD\",\"status\":\"Счёт выставлен\",\"esfStatus\":\"Не выставлена\",\"comment\":\"\",\"proxyNumber\":\"\",\"proxyDate\":\"\",\"proxyHolder\":\"\",\"items\":[{\"name\":\"Новогодний подарок\",\"unit\":\"шт\",\"qty\":10,\"price\":3500}]}]}\n" +
+      "   - {\"type\":\"add_shift\",\"items\":[{\"date\":\"YYYY-MM-DD\",\"staff\":[\"Имя\"],\"cash\":0,\"kaspiQr\":0,\"card\":0,\"expenses\":[{\"label\":\"Причина\",\"amount\":0}],\"salaryPaid\":[{\"staff\":\"Имя\",\"amount\":0}],\"comment\":\"\"}]}\n\n" +
+      "4. Если пользователь отвечает на твоё предыдущее уточнение (см. историю диалога) и теперь данных достаточно — сразу возвращай status: \"ready\" с полным планом actions.\n" +
+      "5. Даты в вопросах типа «завтра», «сегодня», «в этом месяце» считай строго относительно context.today.";
+
+    const contents: Array<{ role: string; parts: Array<Record<string, unknown>> }> = [];
+    const rawHistory = Array.isArray(body.history) ? body.history.slice(-10) : [];
+    for (const h of rawHistory) {
+      const role = h && h.role === "model" ? "model" : "user";
+      const text = String((h && h.text) || "").trim();
+      if (text) {
+        contents.push({ role, parts: [{ text: text.slice(0, 2000) }] });
+      }
+    }
+
+    const currentParts: Array<Record<string, unknown>> = [];
+    currentParts.push({
+      text: userMessage || "Проанализируй прикреплённое фото/скриншот и помоги внести данные в подходящий раздел портала.",
+    });
+    if (imageBase64) {
+      currentParts.push({
+        inline_data: {
+          mime_type: imageMime,
+          data: imageBase64,
+        },
+      });
+    }
+    contents.push({ role: "user", parts: currentParts });
+
+    try {
+      const geminiUrl =
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" +
+        encodeURIComponent(geminiKey);
+
+      const resp = await fetch(geminiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: assistantSys }] },
+          contents,
+          generationConfig: {
+            temperature: 0.15,
+            maxOutputTokens: 3200,
+            responseMimeType: "application/json",
+          },
+        }),
+      });
+
+      if (!resp.ok) {
+        const errT = await resp.text();
+        return new Response(
+          JSON.stringify({
+            status: "answer",
+            error: "Gemini API error: " + resp.status,
+            detail: errT.slice(0, 300),
+            message: "Не удалось получить ответ от ИИ (код " + resp.status + "). Попробуйте повторить через пару секунд.",
+          }),
+          { status: 502, headers: corsHeaders }
+        );
+      }
+
+      const gData = await resp.json();
+      const gParts = gData?.candidates?.[0]?.content?.parts || [];
+      const gText = gParts.map((p: { text?: string }) => p.text || "").join("\n").trim();
+
+      let parsed: Record<string, unknown> | null = null;
+      try {
+        parsed = JSON.parse(gText);
+      } catch {
+        const jm = gText.match(/\{[\s\S]*\}/);
+        if (jm) {
+          try { parsed = JSON.parse(jm[0]); } catch { parsed = null; }
+        }
+      }
+
+      if (!parsed || typeof parsed !== "object") {
+        return new Response(
+          JSON.stringify({
+            status: "answer",
+            message: gText || "ИИ вернул пустой ответ. Попробуйте переформулировать запрос.",
+            source: "gemini",
+          }),
+          { status: 200, headers: corsHeaders }
+        );
+      }
+
+      const st = String(parsed.status || "answer").toLowerCase();
+      if (st === "ready" && Array.isArray(parsed.actions) && parsed.actions.length > 0) {
+        return new Response(
+          JSON.stringify({
+            status: "ready",
+            summary: String(parsed.summary || parsed.message || "Подготовлены записи для добавления:").trim(),
+            actions: parsed.actions,
+            source: "gemini",
+          }),
+          { status: 200, headers: corsHeaders }
+        );
+      }
+
+      if (st === "clarify") {
+        const opts = Array.isArray(parsed.options)
+          ? parsed.options.map((x) => String(x || "").trim()).filter((x) => x.length > 0).slice(0, 4)
+          : [];
+        return new Response(
+          JSON.stringify({
+            status: "clarify",
+            message: String(parsed.message || "Уточните, пожалуйста, детали для заполнения.").trim(),
+            options: opts,
+            source: "gemini",
+          }),
+          { status: 200, headers: corsHeaders }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          status: "answer",
+          message: String(parsed.message || parsed.summary || gText || "Готово.").trim(),
+          source: "gemini",
+        }),
+        { status: 200, headers: corsHeaders }
+      );
+    } catch (err) {
+      return new Response(
+        JSON.stringify({
+          status: "answer",
+          error: String(err),
+          message: "Ошибка обращения к ИИ: " + String(err),
+        }),
+        { status: 500, headers: corsHeaders }
+      );
+    }
+  }
+
+  // Режим массового распознавания списка заказов с фото рукописного листа (вкладка «Заказы»)
+  if (reqMode === "orders_sheet") {
+    if (!imageBase64) {
+      return new Response(JSON.stringify({ error: "No image provided", orders: [] }), {
+        status: 400,
+        headers: corsHeaders,
+      });
+    }
+
+    const defaultYear =
+      Number.isFinite(Number(body.defaultYear)) && Number(body.defaultYear) >= 2020 && Number(body.defaultYear) <= 2035
+        ? Math.round(Number(body.defaultYear))
+        : new Date().getFullYear();
+
+    const catalogList = Array.isArray(body.catalogGifts) ? body.catalogGifts : [];
+    const catalogHint = catalogList.length
+      ? "Известные цены подарков в магазине: " +
+        catalogList
+          .slice(0, 30)
+          .map((g) => `${String(g.name || "").trim()} (${Number(g.price) || 0} тг)`)
+          .join(", ") +
+        "."
+      : "";
+
+    const sheetSys =
+      "Ты внимательный оператор-помощник магазина новогодних подарков (Sladosty Evropa, Казахстан). " +
+      "Твоя задача — распознать ВСЕ строки заказов с фото рукописного листа или списка (включая фото из WhatsApp) в том же порядке сверху вниз и вернуть ТОЛЬКО чистый JSON без markdown и пояснений:\n" +
+      '{"orders":[{"phone":"87021365850","qty":31,"price":3500,"deliveryDate":"' + defaultYear + '-12-17","uncertain":false,"note":""}]}\n' +
+      "ПРАВИЛА:\n" +
+      "1. phone — телефон строго только цифрами, без пробелов, скобок, плюсов и дефисов (склеивай пробелы, например '8 702 136 58 50' -> '87021365850', '+7 701...' -> '8701...' или '7701...'). Если телефон не указан — пустая строка.\n" +
+      "2. qty — целое число штук подарков.\n" +
+      "3. price — цена за 1 шт. в тенге (целое число). ВАЖНО: на листе может быть записано как «кол-во × цена» (например «31 x 3500»), так и «цена × кол-во» (например «3500 x 23 шт»). Всегда правильно определяй, где количество (обычно 1..300), а где цена за штуку (обычно 1000..30000). " + catalogHint + "\n" +
+      "4. deliveryDate — дата выдачи строго в формате YYYY-MM-DD. Если на листе указаны только день и месяц (например «17.12» или «17/12»), подставляй год " + defaultYear + ". Если дата написана один раз сверху как заголовок для группы строк — применяй её ко всем строкам этой группы. Если даты нет — пустая строка \"\".\n" +
+      "5. uncertain (boolean) и note (string): если у строки стоит знак «?», есть зачёркивание/исправление, нечёткая/сомнительная цифра телефона, количества, цены или даты, либо дополнительная пометка на листе — ставь uncertain: true и кратко поясни в note (на русском). Если всё читается уверенно — uncertain: false, note: \"\" (или краткая заметка с листа, если была).\n" +
+      "6. Не пропускай строки и не выдумывай несуществующие заказы. Если на фото нет списка заказов — верни {\"orders\":[]}.";
+
+    try {
+      const geminiUrl =
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" +
+        encodeURIComponent(geminiKey);
+      const resp = await fetch(geminiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: sheetSys }] },
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { text: "Распознай все заказы с этого фото листа (телефон, количество, цена за шт., дата выдачи, сомнительные места) и верни чистый JSON." },
+                { inline_data: { mime_type: imageMime, data: imageBase64 } },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.1, maxOutputTokens: 3200 },
+        }),
+      });
+
+      if (!resp.ok) {
+        const errT = await resp.text();
+        return new Response(
+          JSON.stringify({ error: "Gemini API error: " + resp.status, detail: errT.slice(0, 300), orders: [] }),
+          { status: 502, headers: corsHeaders }
+        );
+      }
+
+      const gData = await resp.json();
+      const gParts = gData?.candidates?.[0]?.content?.parts || [];
+      const gText = gParts.map((p: { text?: string }) => p.text || "").join("\n").trim();
+      let parsed: { orders?: Array<Record<string, unknown>> } = {};
+      const jm = gText.match(/\{[\s\S]*\}/);
+      if (jm) {
+        try { parsed = JSON.parse(jm[0]); } catch { parsed = {}; }
+      }
+
+      const rawOrders = Array.isArray(parsed.orders) ? parsed.orders : [];
+      const normalizeSheetDate = (val: unknown): string => {
+        const s = String(val || "").trim();
+        if (!s) return "";
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+        const m = s.match(/^(\d{1,2})[./-](\d{1,2})(?:[./-](\d{2,4}))?$/);
+        if (m) {
+          const dd = m[1].padStart(2, "0");
+          const mm = m[2].padStart(2, "0");
+          let yy = defaultYear;
+          if (m[3]) {
+            yy = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+          }
+          return `${yy}-${mm}-${dd}`;
+        }
+        return "";
+      };
+
+      const cleanOrders = rawOrders
+        .map((o) => {
+          const phoneDigits = String(o.phone || "").replace(/\D+/g, "");
+          const qtyNum = Math.max(1, Math.round(Number(o.qty) || 1));
+          const priceNum = Math.max(0, Math.round(Number(o.price) || 0));
+          const dateIso = normalizeSheetDate(o.deliveryDate);
+          const noteStr = String(o.note || "").trim();
+          const isUncertain = Boolean(o.uncertain);
+          return {
+            phone: phoneDigits,
+            qty: qtyNum,
+            price: priceNum,
+            deliveryDate: dateIso,
+            uncertain: isUncertain,
+            note: noteStr,
+          };
+        })
+        .filter((o) => o.phone.length > 0 || o.qty > 0 || o.price > 0);
+
+      return new Response(
+        JSON.stringify({ orders: cleanOrders, source: "gemini" }),
+        { status: 200, headers: corsHeaders }
+      );
+    } catch (err) {
+      return new Response(JSON.stringify({ error: String(err), orders: [] }), {
+        status: 500,
+        headers: corsHeaders,
+      });
+    }
+  }
 
   // Режим распознавания реквизитов компании со скриншота (вкладка «Документы»)
   if (reqMode === "requisites") {
@@ -159,25 +472,34 @@ Deno.serve(async (req: Request) => {
   }
 
   if (!barcode && !query && !imageBase64) {
-    return new Response(JSON.stringify({ suggestions: [], source: "gemini" }), {
+    return new Response(JSON.stringify({ suggestions: [], perBox: null, source: "gemini" }), {
       status: 200,
       headers: corsHeaders,
     });
   }
 
   const userTask = imageBase64
-    ? `Посмотри на фото упаковки или коробки товара (сладости/кондитерские изделия). Прочитай бренд, название, вкус и вес (если виден на упаковке) и верни 2–3 аккуратных коротких варианта названия на русском языке в формате «Бренд Название/вкус Вес (гр/г/кг/мл)». Если на фото не видно товара — верни [].`
+    ? `Посмотри на фото упаковки или транспортной коробки товара (сладости/кондитерские изделия).
+1) Прочитай бренд, название, вкус и вес (если виден на упаковке) и верни 2–3 аккуратных коротких варианта названия на русском языке в формате «Бренд Название/вкус Вес (гр/г/кг/мл)». Если на фото не видно товара — верни [].
+2) Также проверь этикетку/коробку на наличие количества штук (единиц) товара в коробке (например: «24 шт», «12х85г», «12 x 85 g», «30 pcs», «в коробе 18», «уп. 20 шт», «24/кор» и т.п.) и верни это целое число в поле "perBox". Не путай количество штук в коробке с весом одной штуки в граммах! Если количество штук в коробке не указано или не читается — верни "perBox": null.`
     : barcode
     ? `Найди реальный товар по штрихкоду "${barcode}" через Google Search. Если найдёшь — верни 1–3 аккуратных коротких варианта названия этого товара на русском языке в формате «Бренд Название/вкус Вес (гр/г/кг/мл)». Если достоверной информации по штрихкоду нет — верни пустой массив [].`
     : `Пользователь на складе сладостей ввёл черновик названия товара: "${query}". Найди и подбери через Google Search 2–3 точных, аккуратных, нормализованных варианта названия этого товара на русском языке в формате «Бренд Название/вкус Вес (гр/г/кг/мл)».`;
 
-  const systemInstruction =
-    "Ты помощник товароведа на складе сладостей и кондитерских изделий (Sladosty Evropa). " +
-    "Твоя задача — возвращать ТОЛЬКО чистый JSON вида {\"suggestions\": [\"Вариант 1\", \"Вариант 2\"]} без markdown, без пояснений и без штрихкодов. " +
-    "ПРАВИЛА:\n" +
-    "1. Максимум 3 коротких, понятных названия на русском языке (бренд можно оставить латиницей или кириллицей, как привычнее в магазине, + вкус/тип + вес, например: «Kinder Дед Мороз шоколадная фигурка 110 гр»).\n" +
-    "2. НИКОГДА не включай в ответ цифры штрихкода и НИКОГДА не выдумывай штрихкоды.\n" +
-    "3. Если товар не удалось достоверно определить — верни {\"suggestions\": []}.";
+  const systemInstruction = imageBase64
+    ? "Ты помощник товароведа на складе сладостей и кондитерских изделий (Sladosty Evropa). " +
+      "Твоя задача — возвращать ТОЛЬКО чистый JSON вида {\"suggestions\": [\"Вариант 1\", \"Вариант 2\"], \"perBox\": 24} (или \"perBox\": null) без markdown, без пояснений и без штрихкодов. " +
+      "ПРАВИЛА:\n" +
+      "1. Максимум 3 коротких, понятных названия на русском языке (бренд можно оставить латиницей или кириллицей, как привычнее в магазине, + вкус/тип + вес, например: «Kinder Дед Мороз шоколадная фигурка 110 гр»).\n" +
+      "2. perBox — целое число штук/единиц в транспортной коробке (если явно указано на этикетке/коробке: «24 шт», «12х85г», «30 pcs», «в коробе 18» и т.п.). Если не указано или не читается — строго null. Не указывай вес в граммах в поле perBox.\n" +
+      "3. НИКОГДА не включай в ответ цифры штрихкода и НИКОГДА не выдумывай штрихкоды.\n" +
+      "4. Если товар не удалось достоверно определить — верни {\"suggestions\": [], \"perBox\": null}."
+    : "Ты помощник товароведа на складе сладостей и кондитерских изделий (Sladosty Evropa). " +
+      "Твоя задача — возвращать ТОЛЬКО чистый JSON вида {\"suggestions\": [\"Вариант 1\", \"Вариант 2\"]} без markdown, без пояснений и без штрихкодов. " +
+      "ПРАВИЛА:\n" +
+      "1. Максимум 3 коротких, понятных названия на русском языке (бренд можно оставить латиницей или кириллицей, как привычнее в магазине, + вкус/тип + вес, например: «Kinder Дед Мороз шоколадная фигурка 110 гр»).\n" +
+      "2. НИКОГДА не включай в ответ цифры штрихкода и НИКОГДА не выдумывай штрихкоды.\n" +
+      "3. Если товар не удалось достоверно определить — верни {\"suggestions\": []}.";
 
   try {
     const geminiUrl =
@@ -254,12 +576,19 @@ Deno.serve(async (req: Request) => {
     const rawText = parts.map((p: { text?: string }) => p.text || "").join("\n").trim();
 
     let list: string[] = [];
+    let perBox: number | null = null;
     const jsonMatch = rawText.match(/\{[\s\S]*\}/);
     if (jsonMatch) {
       try {
         const parsed = JSON.parse(jsonMatch[0]);
         if (Array.isArray(parsed.suggestions)) {
           list = parsed.suggestions;
+        }
+        if (imageBase64 && parsed && parsed.perBox !== undefined && parsed.perBox !== null && parsed.perBox !== "") {
+          const parsedPerBox = Number(parsed.perBox);
+          if (Number.isFinite(parsedPerBox) && parsedPerBox >= 1 && parsedPerBox <= 10000) {
+            perBox = Math.round(parsedPerBox);
+          }
         }
       } catch {
         // fallback below
@@ -287,12 +616,12 @@ Deno.serve(async (req: Request) => {
     }
 
     return new Response(
-      JSON.stringify({ suggestions: cleanList, source: "gemini" }),
+      JSON.stringify({ suggestions: cleanList, perBox: imageBase64 ? perBox : null, source: "gemini" }),
       { status: 200, headers: corsHeaders }
     );
   } catch (err) {
     return new Response(
-      JSON.stringify({ error: String(err), suggestions: [] }),
+      JSON.stringify({ error: String(err), suggestions: [], perBox: null }),
       { status: 500, headers: corsHeaders }
     );
   }

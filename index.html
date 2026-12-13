@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261211_u3">
+  <link rel="stylesheet" href="styles.css?v=20261213_ai1">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -1869,6 +1869,49 @@
     </div>
   </div>
 
+  <!-- ПЛАВАЮЩАЯ КНОПКА ИИ-ПОМОЩНИКА И МИНИ-ЧАТ -->
+  <button type="button" id="aiAssistantFab" class="ai-assistant-fab" title="Открыть ИИ-помощник Sladosty (аналитика и заполнение таблиц)">✨ ИИ</button>
+
+  <aside id="aiAssistantPanel" class="ai-assistant-panel hidden" role="dialog" aria-label="ИИ-помощник Sladosty Evropa">
+    <div class="ai-panel-head">
+      <div class="ai-panel-title-wrap">
+        <span class="ai-panel-badge">✨</span>
+        <div>
+          <div class="ai-panel-title">ИИ-помощник</div>
+          <div class="ai-panel-sub">Аналитика и заполнение с подтверждением</div>
+        </div>
+      </div>
+      <div class="ai-panel-head-actions">
+        <button type="button" id="aiAssistantClearBtn" class="ai-head-btn" title="Начать новый диалог">Очистить</button>
+        <button type="button" id="aiAssistantCloseBtn" class="ai-head-close" title="Закрыть">✕</button>
+      </div>
+    </div>
+
+    <div id="aiAssistantQuickChips" class="ai-quick-chips">
+      <button type="button" class="ai-chip-btn" data-ai-prompt="Какие подарки и сколько нужно выдать завтра?">Что выдавать завтра?</button>
+      <button type="button" class="ai-chip-btn" data-ai-prompt="Сделай итоги смен за текущий месяц: выручка, нал, безнал, расходы и ЗП.">Итоги смен за месяц</button>
+      <button type="button" class="ai-chip-btn" data-ai-prompt="Какие документы ещё не оплачены или без ЭСФ?">Неоплаченные документы</button>
+      <button type="button" class="ai-chip-btn" data-ai-prompt="Каких товаров меньше всего на складе и сколько позиций без цены?">Мало на складе</button>
+    </div>
+
+    <div id="aiAssistantMessages" class="ai-messages"></div>
+
+    <div class="ai-composer">
+      <div id="aiAttachPreviewWrap" class="ai-attach-preview hidden">
+        <img id="aiAttachPreviewImg" src="" alt="Вложение">
+        <button type="button" id="aiAttachRemoveBtn" class="ai-attach-remove" title="Убрать фото">✕</button>
+      </div>
+      <div class="ai-composer-row">
+        <label class="ai-attach-btn" title="Прикрепить фото / скриншот (или вставьте Ctrl+V)">
+          📷
+          <input type="file" id="aiAssistantFileInput" accept="image/*" class="wh-sr-file-input">
+        </label>
+        <textarea id="aiAssistantInput" class="ai-textarea" rows="1" placeholder="Спросите по данным или опишите запись..."></textarea>
+        <button type="button" id="aiAssistantSendBtn" class="btn btn-primary ai-send-btn" title="Отправить">➤</button>
+      </div>
+    </div>
+  </aside>
+
   <!-- ПЛАВАЮЩАЯ КНОПКА «НАВЕРХ / ВВОД» -->
   <button type="button" id="scrollToTopBtn" class="scroll-top-fab hidden" title="Прокрутить наверх к форме ввода">↑ Наверх</button>
 
@@ -1901,9 +1944,10 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="auth.js"></script>
-  <script src="app.js?v=20261208_u1"></script>
-  <script src="orders.js?v=20261211_u3"></script>
-  <script src="warehouse.js?v=20261211_u3"></script>
-  <script src="documents.js?v=20261210_c2"></script>
+  <script src="app.js?v=20261213_ai1"></script>
+  <script src="orders.js?v=20261213_ai1"></script>
+  <script src="warehouse.js?v=20261213_ai1"></script>
+  <script src="documents.js?v=20261213_ai1"></script>
+  <script src="ai_assistant.js?v=20261213_ai1"></script>
 </body>
 </html>

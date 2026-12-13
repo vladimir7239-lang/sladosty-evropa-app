@@ -4402,6 +4402,181 @@
     });
   }
 
+  // ==================== МОСТ ДАННЫХ ДЛЯ ИИ-ПОМОЩНИКА (KASSA_BRIDGE) ====================
+  window.KASSA_BRIDGE = window.KASSA_BRIDGE || {};
+  window.KASSA_BRIDGE.orders = {
+    getContext: function () {
+      var giftsList = (catalog.gifts || []).map(function (g) {
+        return {
+          name: g.name,
+          price: Number(g.price) || 0,
+          defaultWarehouse: g.defaultWarehouse || "",
+          defaultExecutor: g.defaultExecutor || ""
+        };
+      });
+      var byDate = {};
+      var byStatus = {};
+      var totalOrders = orders.length;
+      var totalQty = 0;
+      var totalSum = 0;
+      var compact = [];
+
+      var sorted = orders.slice().sort(function (a, b) {
+        return String(a.deliveryDate || "9999-99-99").localeCompare(String(b.deliveryDate || "9999-99-99"));
+      });
+
+      for (var i = 0; i < sorted.length; i++) {
+        var o = sorted[i];
+        var q = Number(o.qty) || 0;
+        var s = Number(o.total) || 0;
+        totalQty += q;
+        totalSum += s;
+        var st = o.status || "Принят";
+        byStatus[st] = (byStatus[st] || 0) + 1;
+
+        var dKey = o.deliveryDate || "без даты";
+        if (!byDate[dKey]) byDate[dKey] = { orders: 0, qty: 0, sum: 0, gifts: {} };
+        byDate[dKey].orders += 1;
+        byDate[dKey].qty += q;
+        byDate[dKey].sum += s;
+        var oItems = Array.isArray(o.items) && o.items.length
+          ? o.items
+          : [{ giftName: o.giftName || "Подарок", qty: q, price: Number(o.price) || 0 }];
+        for (var j = 0; j < oItems.length; j++) {
+          var gn = oItems[j].giftName || "Подарок";
+          var gq = Number(oItems[j].qty) || 0;
+          if (!byDate[dKey].gifts[gn]) byDate[dKey].gifts[gn] = { total: 0, notReady: 0 };
+          byDate[dKey].gifts[gn].total += gq;
+          if (st !== "Готов" && st !== "Выдан" && st !== "Отменён") {
+            byDate[dKey].gifts[gn].notReady += gq;
+          }
+        }
+
+        if (compact.length < 140) {
+          compact.push({
+            deliveryDate: o.deliveryDate || "",
+            phone: o.phone || "",
+            gift: o.giftName || "",
+            qty: q,
+            price: Number(o.price) || 0,
+            total: s,
+            status: st,
+            warehouse: o.warehouse || "",
+            executor: o.orderType || "",
+            comment: String(o.comment || "").slice(0, 60)
+          });
+        }
+      }
+
+      return {
+        gifts: giftsList,
+        warehouses: (catalog.warehouses || []).slice(),
+        executors: (catalog.types || []).slice(),
+        statuses: STATUS_LIST.slice(),
+        totals: { orders: totalOrders, qty: totalQty, sum: totalSum, byStatus: byStatus },
+        byDeliveryDate: byDate,
+        orders: compact
+      };
+    },
+    checkDuplicatePhone: function (phoneStr) {
+      var digits = String(phoneStr || "").replace(/\D+/g, "");
+      if (digits.length < 7) return [];
+      var tail = digits.slice(-10);
+      var matches = [];
+      for (var i = 0; i < orders.length; i++) {
+        var od = String(orders[i].phone || "").replace(/\D+/g, "");
+        if (od && od.slice(-10) === tail) {
+          matches.push({
+            id: orders[i].id,
+            deliveryDate: orders[i].deliveryDate || "",
+            qty: Number(orders[i].qty) || 0,
+            giftName: orders[i].giftName || "",
+            status: orders[i].status || ""
+          });
+        }
+      }
+      return matches;
+    },
+    addOrders: function (items) {
+      if (!Array.isArray(items) || !items.length) return [];
+      var todayIso = toIsoDate(new Date());
+      var baseTs = Date.now();
+      var created = [];
+
+      for (var i = 0; i < items.length; i++) {
+        var r = items[i] || {};
+        var qty = Math.max(1, Math.round(Number(r.qty) || 1));
+        var price = Math.max(0, Math.round(Number(r.price) || 0));
+        var gName = String(r.giftName || "").trim();
+
+        var matchedGift = null;
+        for (var g = 0; g < (catalog.gifts || []).length; g++) {
+          var cg = catalog.gifts[g];
+          if (gName && String(cg.name || "").toLowerCase() === gName.toLowerCase()) {
+            matchedGift = cg;
+            break;
+          }
+        }
+        if (!matchedGift && price > 0) {
+          for (var g2 = 0; g2 < (catalog.gifts || []).length; g2++) {
+            if (Math.round(Number(catalog.gifts[g2].price) || 0) === price) {
+              matchedGift = catalog.gifts[g2];
+              break;
+            }
+          }
+        }
+        if (matchedGift) {
+          gName = matchedGift.name;
+          if (!price) price = Math.round(Number(matchedGift.price) || 0);
+        }
+        if (!gName) gName = price > 0 ? ("Подарок " + price) : ((catalog.gifts[0] && catalog.gifts[0].name) || "Подарок");
+
+        var wh = String(r.warehouse || "").trim();
+        if (!wh && matchedGift && matchedGift.defaultWarehouse) wh = matchedGift.defaultWarehouse;
+        if (!wh) wh = (catalog.warehouses && catalog.warehouses[0]) || "";
+
+        var exec = String(r.executor || r.orderType || "").trim();
+        if (!exec && matchedGift && matchedGift.defaultExecutor) exec = matchedGift.defaultExecutor;
+        if (!exec) exec = (catalog.types && catalog.types[0]) || "";
+
+        var st = String(r.status || "Принят").trim() || "Принят";
+        var total = qty * price;
+        var phoneStr = String(r.phone || "").replace(/\D+/g, "");
+        var cmtParts = [];
+        if (r.clientName) cmtParts.push(String(r.clientName).trim());
+        if (r.comment) cmtParts.push(String(r.comment).trim());
+
+        var newOrd = {
+          id: "ord_" + (baseTs + i) + "_" + Math.floor(Math.random() * 1000),
+          orderDate: todayIso,
+          orderType: exec,
+          phone: phoneStr,
+          items: [{ giftName: gName, qty: qty, price: price, total: total }],
+          giftName: gName,
+          qty: qty,
+          price: price,
+          total: total,
+          deliveryDate: String(r.deliveryDate || "").trim(),
+          warehouse: wh,
+          status: st,
+          comment: cmtParts.join(" · "),
+          createdAt: baseTs + i
+        };
+
+        orders.push(newOrd);
+        created.push(newOrd);
+        cloudFetch("gift_orders", "POST", mapOrderToCloud(newOrd)).catch(function () {});
+      }
+
+      saveOrders();
+      checkDuplicatePhone();
+      renderOrdersTable();
+      renderGiftsDashboard();
+      syncOrdersToGoogleSheets();
+      return created;
+    }
+  };
+
   // Инициализация модуля заказов
   populateOrderDropdowns();
   resetOrderForm();

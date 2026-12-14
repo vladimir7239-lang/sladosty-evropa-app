@@ -1167,16 +1167,25 @@
     var ledger = computeLedger();
     var fromDate = getDateValue(filterFromDate);
     var toDate = getDateValue(filterToDate);
-    var selectedCashier = filterCashierSelect.value || "all";
+    var selectedCashiers = window.KASSA_MULTISELECT
+      ? window.KASSA_MULTISELECT.getValues(filterCashierSelect)
+      : (filterCashierSelect.value && filterCashierSelect.value !== "all" ? [filterCashierSelect.value] : []);
 
     var filtered = [];
     for (var i = ledger.rows.length - 1; i >= 0; i--) {
       var row = ledger.rows[i];
       if (fromDate && row.date < fromDate) continue;
       if (toDate && row.date > toDate) continue;
-      if (selectedCashier !== "all") {
+      if (selectedCashiers.length > 0) {
         var names = String(row.cashier || "").split(" + ");
-        if (names.indexOf(selectedCashier) === -1) continue;
+        var matchedCashier = false;
+        for (var ci = 0; ci < selectedCashiers.length; ci++) {
+          if (names.indexOf(selectedCashiers[ci]) !== -1) {
+            matchedCashier = true;
+            break;
+          }
+        }
+        if (!matchedCashier) continue;
       }
       filtered.push(row);
     }
@@ -2316,6 +2325,419 @@
     updateFabVisibility();
   })();
 
+  // ==================== МУЛЬТИВЫБОР ДЛЯ ВЫПАДАЮЩИХ СПИСКОВ (ES5) ====================
+  window.KASSA_MULTISELECT = (function () {
+    var instances = [];
+    var activeCtrl = null;
+
+    function escMs(str) {
+      return String(str === undefined || str === null ? "" : str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function isAllVal(v) {
+      var s = String(v === undefined || v === null ? "" : v);
+      return s === "" || s === "ALL" || s === "all";
+    }
+
+    function dispatchChange(el) {
+      try {
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      } catch (e) {
+        var evt = document.createEvent("Event");
+        evt.initEvent("change", true, true);
+        el.dispatchEvent(evt);
+      }
+    }
+
+    function findCtrl(selectEl) {
+      if (!selectEl) return null;
+      for (var i = 0; i < instances.length; i++) {
+        if (instances[i].el === selectEl) return instances[i].ctrl;
+      }
+      return null;
+    }
+
+    function closeActiveMenu() {
+      if (!activeCtrl) return;
+      activeCtrl.close();
+    }
+
+    document.addEventListener("click", function (e) {
+      if (!activeCtrl) return;
+      var t = e.target;
+      if (activeCtrl.wrap.contains(t) || activeCtrl.menu.contains(t)) return;
+      closeActiveMenu();
+    });
+
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && activeCtrl) {
+        closeActiveMenu();
+      }
+    });
+
+    window.addEventListener("resize", function () {
+      if (activeCtrl) activeCtrl.positionMenu();
+    });
+
+    function enhance(selectEl, opts) {
+      if (!selectEl) return null;
+      var existing = findCtrl(selectEl);
+      if (existing) return existing;
+
+      opts = opts || {};
+      var selected = [];
+      var isOpen = false;
+      var searchText = "";
+
+      var wrap = document.createElement("div");
+      wrap.className = "ms-wrap";
+      if (selectEl.classList.contains("doc-col-filter")) {
+        wrap.classList.add("ms-wrap-col");
+      }
+      if (selectEl.style && selectEl.style.width) {
+        wrap.style.width = selectEl.style.width;
+      }
+
+      var trigger = document.createElement("button");
+      trigger.type = "button";
+      trigger.className = "ui-select compact-select ms-trigger" + (selectEl.classList.contains("doc-col-filter") ? " doc-col-filter" : "");
+      trigger.innerHTML = '<span class="ms-trigger-text"></span><span class="ms-trigger-caret">▾</span>';
+
+      var menu = document.createElement("div");
+      menu.className = "ms-menu hidden";
+      document.body.appendChild(menu);
+
+      var parent = selectEl.parentNode;
+      if (parent) {
+        parent.insertBefore(wrap, selectEl);
+      }
+      selectEl.classList.add("ms-native-select");
+      wrap.appendChild(selectEl);
+      wrap.appendChild(trigger);
+
+      function readOptions() {
+        var allLabel = opts.allLabel || "Все";
+        var items = [];
+        var optNodes = selectEl.options || [];
+        for (var i = 0; i < optNodes.length; i++) {
+          var o = optNodes[i];
+          var val = String(o.value === undefined ? "" : o.value);
+          var label = String(o.textContent || o.innerText || val).trim();
+          if (isAllVal(val)) {
+            if (!opts.allLabel && label) allLabel = label;
+          } else {
+            items.push({ value: val, label: label });
+          }
+        }
+        return { allLabel: allLabel, items: items };
+      }
+
+      function pruneSelected(items) {
+        var validMap = {};
+        for (var i = 0; i < items.length; i++) validMap[items[i].value] = true;
+        var next = [];
+        for (var j = 0; j < selected.length; j++) {
+          if (validMap[selected[j]] && next.indexOf(selected[j]) === -1) {
+            next.push(selected[j]);
+          }
+        }
+        selected = next;
+      }
+
+      function syncNativeValue() {
+        if (selected.length === 1) {
+          selectEl.value = selected[0];
+        } else {
+          var optNodes = selectEl.options || [];
+          for (var i = 0; i < optNodes.length; i++) {
+            if (isAllVal(optNodes[i].value)) {
+              selectEl.value = optNodes[i].value;
+              break;
+            }
+          }
+        }
+      }
+
+      function updateTrigger() {
+        var info = readOptions();
+        pruneSelected(info.items);
+        var textEl = trigger.querySelector(".ms-trigger-text");
+        if (!textEl) return;
+
+        if (!selected.length) {
+          textEl.textContent = info.allLabel;
+          trigger.classList.remove("is-filtered");
+          trigger.title = info.allLabel;
+        } else {
+          var labels = [];
+          for (var i = 0; i < info.items.length; i++) {
+            if (selected.indexOf(info.items[i].value) !== -1) {
+              labels.push(info.items[i].label);
+            }
+          }
+          if (labels.length === 1) {
+            textEl.textContent = labels[0];
+          } else {
+            textEl.textContent = labels[0] + " (+" + (labels.length - 1) + ")";
+          }
+          trigger.classList.add("is-filtered");
+          trigger.title = labels.join(", ");
+        }
+      }
+
+      function renderMenu() {
+        var info = readOptions();
+        pruneSelected(info.items);
+        var showSearch = info.items.length >= 8;
+        var q = searchText.trim().toLowerCase();
+
+        var html = "";
+        if (showSearch) {
+          html +=
+            '<div class="ms-search-wrap">' +
+              '<input type="search" class="ms-search-input" placeholder="Поиск..." value="' + escMs(searchText) + '">' +
+            "</div>";
+        }
+        html += '<div class="ms-list">';
+        if (!q) {
+          html +=
+            '<label class="ms-item ms-item-all">' +
+              '<input type="checkbox" data-ms-all="1"' + (selected.length === 0 ? " checked" : "") + ">" +
+              "<span>" + escMs(info.allLabel) + "</span>" +
+            "</label>";
+        }
+        var shownCount = 0;
+        for (var i = 0; i < info.items.length; i++) {
+          var it = info.items[i];
+          if (q && it.label.toLowerCase().indexOf(q) === -1) continue;
+          shownCount++;
+          var isChk = selected.indexOf(it.value) !== -1;
+          html +=
+            '<label class="ms-item' + (isChk ? " is-checked" : "") + '">' +
+              '<input type="checkbox" data-ms-val="' + escMs(it.value) + '"' + (isChk ? " checked" : "") + ">" +
+              "<span>" + escMs(it.label) + "</span>" +
+            "</label>";
+        }
+        if (shownCount === 0) {
+          html += '<div class="ms-empty">Ничего не найдено</div>';
+        }
+        html += "</div>";
+        html +=
+          '<div class="ms-footer">' +
+            '<button type="button" class="ms-footer-btn ms-reset-btn"' + (selected.length === 0 ? " disabled" : "") + ">Сбросить</button>" +
+            '<button type="button" class="ms-footer-btn ms-done-btn">Готово</button>' +
+          "</div>";
+
+        menu.innerHTML = html;
+      }
+
+      function positionMenu() {
+        var rect = trigger.getBoundingClientRect();
+        var vw = window.innerWidth || document.documentElement.clientWidth;
+        var vh = window.innerHeight || document.documentElement.clientHeight;
+        var menuW = Math.max(rect.width, 220);
+        if (menuW > vw - 16) menuW = vw - 16;
+
+        var left = rect.left;
+        if (left + menuW > vw - 8) {
+          left = Math.max(8, vw - menuW - 8);
+        }
+        menu.style.width = menuW + "px";
+        menu.style.left = Math.round(left) + "px";
+
+        var spaceBelow = vh - rect.bottom - 10;
+        var spaceAbove = rect.top - 10;
+        if (spaceBelow < 210 && spaceAbove > spaceBelow) {
+          menu.style.top = "auto";
+          menu.style.bottom = Math.round(vh - rect.top + 4) + "px";
+        } else {
+          menu.style.bottom = "auto";
+          menu.style.top = Math.round(rect.bottom + 4) + "px";
+        }
+      }
+
+      function open() {
+        if (activeCtrl && activeCtrl !== ctrl) {
+          activeCtrl.close();
+        }
+        searchText = "";
+        renderMenu();
+        menu.classList.remove("hidden");
+        positionMenu();
+        isOpen = true;
+        trigger.classList.add("is-open");
+        activeCtrl = ctrl;
+        var sInp = menu.querySelector(".ms-search-input");
+        if (sInp) {
+          setTimeout(function () { sInp.focus(); }, 30);
+        }
+      }
+
+      function close() {
+        menu.classList.add("hidden");
+        isOpen = false;
+        trigger.classList.remove("is-open");
+        if (activeCtrl === ctrl) activeCtrl = null;
+      }
+
+      trigger.addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (isOpen) close();
+        else open();
+      });
+
+      menu.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var t = e.target;
+        if (!t) return;
+        if (t.classList.contains("ms-done-btn")) {
+          close();
+          return;
+        }
+        if (t.classList.contains("ms-reset-btn")) {
+          selected = [];
+          syncNativeValue();
+          updateTrigger();
+          renderMenu();
+          dispatchChange(selectEl);
+          return;
+        }
+      });
+
+      menu.addEventListener("change", function (e) {
+        var cb = e.target;
+        if (!cb || cb.type !== "checkbox") return;
+        if (cb.getAttribute("data-ms-all") === "1") {
+          selected = [];
+        } else {
+          var val = cb.getAttribute("data-ms-val");
+          var idx = selected.indexOf(val);
+          if (cb.checked) {
+            if (idx === -1) selected.push(val);
+          } else {
+            if (idx !== -1) selected.splice(idx, 1);
+          }
+        }
+        syncNativeValue();
+        updateTrigger();
+        renderMenu();
+        dispatchChange(selectEl);
+      });
+
+      menu.addEventListener("input", function (e) {
+        if (e.target && e.target.classList.contains("ms-search-input")) {
+          searchText = e.target.value || "";
+          var curPos = e.target.selectionStart || searchText.length;
+          renderMenu();
+          var nextInp = menu.querySelector(".ms-search-input");
+          if (nextInp) {
+            nextInp.focus();
+            try { nextInp.setSelectionRange(curPos, curPos); } catch (err) {}
+          }
+        }
+      });
+
+      if (typeof window.MutationObserver === "function") {
+        var obs = new MutationObserver(function () {
+          updateTrigger();
+          if (isOpen) renderMenu();
+        });
+        obs.observe(selectEl, { childList: true, subtree: true });
+      }
+
+      var ctrl = {
+        wrap: wrap,
+        menu: menu,
+        open: open,
+        close: close,
+        positionMenu: positionMenu,
+        refresh: function () {
+          updateTrigger();
+          if (isOpen) renderMenu();
+        },
+        getValues: function () {
+          return selected.slice();
+        },
+        setValues: function (arr, silent) {
+          var next = [];
+          if (Array.isArray(arr)) {
+            for (var i = 0; i < arr.length; i++) {
+              var s = String(arr[i] === undefined || arr[i] === null ? "" : arr[i]);
+              if (!isAllVal(s) && next.indexOf(s) === -1) next.push(s);
+            }
+          }
+          selected = next;
+          syncNativeValue();
+          updateTrigger();
+          if (isOpen) renderMenu();
+          if (!silent) dispatchChange(selectEl);
+        },
+        reset: function (silent) {
+          selected = [];
+          syncNativeValue();
+          updateTrigger();
+          if (isOpen) renderMenu();
+          if (!silent) dispatchChange(selectEl);
+        }
+      };
+
+      instances.push({ el: selectEl, ctrl: ctrl });
+      updateTrigger();
+      return ctrl;
+    }
+
+    function getValues(selectEl) {
+      var ctrl = findCtrl(selectEl);
+      if (ctrl) return ctrl.getValues();
+      if (!selectEl) return [];
+      var v = String(selectEl.value || "");
+      return isAllVal(v) ? [] : [v];
+    }
+
+    function setValues(selectEl, arr, silent) {
+      var ctrl = findCtrl(selectEl);
+      if (ctrl) {
+        ctrl.setValues(arr, silent);
+      } else if (selectEl) {
+        selectEl.value = (Array.isArray(arr) && arr.length === 1) ? arr[0] : "ALL";
+      }
+    }
+
+    function reset(selectEl, silent) {
+      var ctrl = findCtrl(selectEl);
+      if (ctrl) {
+        ctrl.reset(silent);
+      } else if (selectEl) {
+        selectEl.value = "ALL";
+      }
+    }
+
+    function formatSummary(selectEl) {
+      var vals = getValues(selectEl);
+      if (!vals.length) return "";
+      var labels = [];
+      var optNodes = (selectEl && selectEl.options) || [];
+      for (var i = 0; i < optNodes.length; i++) {
+        if (vals.indexOf(String(optNodes[i].value)) !== -1) {
+          labels.push(String(optNodes[i].textContent || optNodes[i].value).trim());
+        }
+      }
+      return labels.length ? labels.join(", ") : vals.join(", ");
+    }
+
+    return {
+      enhance: enhance,
+      getValues: getValues,
+      setValues: setValues,
+      reset: reset,
+      formatSummary: formatSummary
+    };
+  })();
+
   // Единый менеджер «Корзины» и 7-секундной Undo-плашки для Журнала, Заказов и Документов
   window.KASSA_TRASH = (function () {
     var modal = document.getElementById("globalTrashModal");
@@ -2726,6 +3148,9 @@
   // Инициализация
   initDatePicker();
   populateCashierSelects();
+  if (window.KASSA_MULTISELECT && filterCashierSelect) {
+    window.KASSA_MULTISELECT.enhance(filterCashierSelect);
+  }
   renderTerminalInputs();
   initMultiRowLists();
   checkDuplicateDate();

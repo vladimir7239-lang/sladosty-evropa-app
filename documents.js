@@ -713,31 +713,42 @@
     }
   }
 
+  function getDocMultiVals(sel) {
+    if (!sel) return [];
+    if (window.KASSA_MULTISELECT) return window.KASSA_MULTISELECT.getValues(sel);
+    return sel.value && sel.value !== "ALL" ? [sel.value] : [];
+  }
+
   function getFilteredDocs() {
     var q = String(docSearchInput ? docSearchInput.value : "").trim().toLowerCase();
-    var fSt = docFilterStatusSelect ? docFilterStatusSelect.value : "ALL";
-    var fEsf = docFilterEsfSelect ? docFilterEsfSelect.value : "ALL";
+    var fStList = getDocMultiVals(docFilterStatusSelect);
+    var fEsfList = getDocMultiVals(docFilterEsfSelect);
 
     var colNumDate = String(docColFilterNumDate ? docColFilterNumDate.value : "").trim().toLowerCase();
     var colBuyer = String(docColFilterBuyer ? docColFilterBuyer.value : "").trim().toLowerCase();
     var colItems = String(docColFilterItems ? docColFilterItems.value : "").trim().toLowerCase();
     var colSumMinRaw = String(docColFilterSumMin ? docColFilterSumMin.value : "").trim();
     var colSumMin = colSumMinRaw !== "" ? parseNum(colSumMinRaw) : null;
-    var colStatus = docColFilterStatus ? docColFilterStatus.value : "ALL";
-    var colEsf = docColFilterEsf ? docColFilterEsf.value : "ALL";
+    var colStatusList = getDocMultiVals(docColFilterStatus);
+    var colEsfList = getDocMultiVals(docColFilterEsf);
 
     var filtered = docs.filter(function (d) {
       var stVal = d.status || "Счёт выставлен";
       var curEsf = d.esfStatus || "Не выставлена";
-      if (fSt !== "ALL" && stVal !== fSt) return false;
-      if (colStatus !== "ALL" && stVal !== colStatus) return false;
-      if (fEsf !== "ALL" && curEsf !== fEsf) return false;
+      if (fStList.length > 0 && fStList.indexOf(stVal) === -1) return false;
+      if (colStatusList.length > 0 && colStatusList.indexOf(stVal) === -1) return false;
+      if (fEsfList.length > 0 && fEsfList.indexOf(curEsf) === -1) return false;
 
-      if (colEsf !== "ALL") {
-        if (colEsf === "Выставлена" && curEsf !== "Выставлена") return false;
-        if (colEsf === "Не выставлена" && curEsf !== "Не выставлена") return false;
-        if (colEsf === "Ждёт накладную" && (curEsf === "Выставлена" || !!d.waybillDate)) return false;
-        if (colEsf === "Просрочена" && !(curEsf !== "Выставлена" && !!d.waybillDate && getDocEsfDaysLeft(d) < 0)) return false;
+      if (colEsfList.length > 0) {
+        var esfOk = false;
+        for (var ei = 0; ei < colEsfList.length; ei++) {
+          var ce = colEsfList[ei];
+          if (ce === "Выставлена" && curEsf === "Выставлена") { esfOk = true; break; }
+          if (ce === "Не выставлена" && curEsf === "Не выставлена") { esfOk = true; break; }
+          if (ce === "Ждёт накладную" && curEsf !== "Выставлена" && !d.waybillDate) { esfOk = true; break; }
+          if (ce === "Просрочена" && curEsf !== "Выставлена" && !!d.waybillDate && getDocEsfDaysLeft(d) < 0) { esfOk = true; break; }
+        }
+        if (!esfOk) return false;
       }
 
       if (colNumDate) {
@@ -891,27 +902,40 @@
 
   function resetAllDocFilters() {
     if (docSearchInput) docSearchInput.value = "";
-    if (docFilterStatusSelect) docFilterStatusSelect.value = "ALL";
-    if (docFilterEsfSelect) docFilterEsfSelect.value = "ALL";
+    if (window.KASSA_MULTISELECT) {
+      window.KASSA_MULTISELECT.reset(docFilterStatusSelect, true);
+      window.KASSA_MULTISELECT.reset(docFilterEsfSelect, true);
+      window.KASSA_MULTISELECT.reset(docColFilterStatus, true);
+      window.KASSA_MULTISELECT.reset(docColFilterEsf, true);
+    } else {
+      if (docFilterStatusSelect) docFilterStatusSelect.value = "ALL";
+      if (docFilterEsfSelect) docFilterEsfSelect.value = "ALL";
+      if (docColFilterStatus) docColFilterStatus.value = "ALL";
+      if (docColFilterEsf) docColFilterEsf.value = "ALL";
+    }
     if (docColFilterNumDate) docColFilterNumDate.value = "";
     if (docColFilterBuyer) docColFilterBuyer.value = "";
     if (docColFilterItems) docColFilterItems.value = "";
     if (docColFilterSumMin) docColFilterSumMin.value = "";
-    if (docColFilterStatus) docColFilterStatus.value = "ALL";
-    if (docColFilterEsf) docColFilterEsf.value = "ALL";
     renderDocsTable();
   }
 
   if (docSearchInput) docSearchInput.addEventListener("input", renderDocsTable);
   if (docFilterStatusSelect) {
     docFilterStatusSelect.addEventListener("change", function () {
-      if (docColFilterStatus) docColFilterStatus.value = docFilterStatusSelect.value;
+      if (docColFilterStatus) {
+        if (window.KASSA_MULTISELECT) window.KASSA_MULTISELECT.setValues(docColFilterStatus, getDocMultiVals(docFilterStatusSelect), true);
+        else docColFilterStatus.value = docFilterStatusSelect.value;
+      }
       renderDocsTable();
     });
   }
   if (docFilterEsfSelect) {
     docFilterEsfSelect.addEventListener("change", function () {
-      if (docColFilterEsf) docColFilterEsf.value = docFilterEsfSelect.value;
+      if (docColFilterEsf) {
+        if (window.KASSA_MULTISELECT) window.KASSA_MULTISELECT.setValues(docColFilterEsf, getDocMultiVals(docFilterEsfSelect), true);
+        else docColFilterEsf.value = docFilterEsfSelect.value;
+      }
       renderDocsTable();
     });
   }
@@ -921,15 +945,23 @@
   if (docColFilterSumMin) docColFilterSumMin.addEventListener("input", renderDocsTable);
   if (docColFilterStatus) {
     docColFilterStatus.addEventListener("change", function () {
-      if (docFilterStatusSelect) docFilterStatusSelect.value = docColFilterStatus.value;
+      if (docFilterStatusSelect) {
+        if (window.KASSA_MULTISELECT) window.KASSA_MULTISELECT.setValues(docFilterStatusSelect, getDocMultiVals(docColFilterStatus), true);
+        else docFilterStatusSelect.value = docColFilterStatus.value;
+      }
       renderDocsTable();
     });
   }
   if (docColFilterEsf) {
     docColFilterEsf.addEventListener("change", function () {
       if (docFilterEsfSelect) {
-        var v = docColFilterEsf.value;
-        docFilterEsfSelect.value = v === "Выставлена" || v === "Не выставлена" ? v : "ALL";
+        var colVals = getDocMultiVals(docColFilterEsf);
+        var mapped = [];
+        for (var i = 0; i < colVals.length; i++) {
+          if (colVals[i] === "Выставлена" || colVals[i] === "Не выставлена") mapped.push(colVals[i]);
+        }
+        if (window.KASSA_MULTISELECT) window.KASSA_MULTISELECT.setValues(docFilterEsfSelect, mapped, true);
+        else docFilterEsfSelect.value = mapped.length === 1 ? mapped[0] : "ALL";
       }
       renderDocsTable();
     });
@@ -2275,6 +2307,12 @@
   };
 
   // Инициализация
+  if (window.KASSA_MULTISELECT) {
+    window.KASSA_MULTISELECT.enhance(docFilterStatusSelect);
+    window.KASSA_MULTISELECT.enhance(docFilterEsfSelect);
+    window.KASSA_MULTISELECT.enhance(docColFilterStatus);
+    window.KASSA_MULTISELECT.enhance(docColFilterEsf);
+  }
   resetDocForm();
   renderDocsTable();
   if (window.KASSA_AUTH && window.KASSA_AUTH.whenAuthenticated) {

@@ -141,9 +141,17 @@
   var orderFilterDateToBtn = document.getElementById("orderFilterDateToBtn");
   var orderFilterDateToLabel = document.getElementById("orderFilterDateToLabel");
   var orderFilterDateToClearBtn = document.getElementById("orderFilterDateToClearBtn");
+  var orderFilterCreatedFromBtn = document.getElementById("orderFilterCreatedFromBtn");
+  var orderFilterCreatedFromLabel = document.getElementById("orderFilterCreatedFromLabel");
+  var orderFilterCreatedFromClearBtn = document.getElementById("orderFilterCreatedFromClearBtn");
+  var orderFilterCreatedToBtn = document.getElementById("orderFilterCreatedToBtn");
+  var orderFilterCreatedToLabel = document.getElementById("orderFilterCreatedToLabel");
+  var orderFilterCreatedToClearBtn = document.getElementById("orderFilterCreatedToClearBtn");
   var orderResetFiltersBtn = document.getElementById("orderResetFiltersBtn");
   var orderFilterDateFromIso = "";
   var orderFilterDateToIso = "";
+  var orderFilterCreatedFromIso = "";
+  var orderFilterCreatedToIso = "";
   var orderFilterGiftSelect = document.getElementById("orderFilterGiftSelect");
   var orderFilterExecutorSelect = document.getElementById("orderFilterExecutorSelect");
   var orderFilterStatusSelect = document.getElementById("orderFilterStatusSelect");
@@ -1278,7 +1286,7 @@
         orderFilterDateFromBtn.classList.add("is-active");
         if (orderFilterDateFromClearBtn) orderFilterDateFromClearBtn.classList.remove("hidden");
       } else {
-        orderFilterDateFromLabel.textContent = "С даты";
+        orderFilterDateFromLabel.textContent = "Выдача с";
         orderFilterDateFromBtn.classList.remove("is-active");
         if (orderFilterDateFromClearBtn) orderFilterDateFromClearBtn.classList.add("hidden");
       }
@@ -1289,9 +1297,31 @@
         orderFilterDateToBtn.classList.add("is-active");
         if (orderFilterDateToClearBtn) orderFilterDateToClearBtn.classList.remove("hidden");
       } else {
-        orderFilterDateToLabel.textContent = "По дату";
+        orderFilterDateToLabel.textContent = "Выдача по";
         orderFilterDateToBtn.classList.remove("is-active");
         if (orderFilterDateToClearBtn) orderFilterDateToClearBtn.classList.add("hidden");
+      }
+    }
+    if (orderFilterCreatedFromBtn && orderFilterCreatedFromLabel) {
+      if (orderFilterCreatedFromIso) {
+        orderFilterCreatedFromLabel.textContent = formatDisplayDate(orderFilterCreatedFromIso);
+        orderFilterCreatedFromBtn.classList.add("is-active");
+        if (orderFilterCreatedFromClearBtn) orderFilterCreatedFromClearBtn.classList.remove("hidden");
+      } else {
+        orderFilterCreatedFromLabel.textContent = "Заказ с";
+        orderFilterCreatedFromBtn.classList.remove("is-active");
+        if (orderFilterCreatedFromClearBtn) orderFilterCreatedFromClearBtn.classList.add("hidden");
+      }
+    }
+    if (orderFilterCreatedToBtn && orderFilterCreatedToLabel) {
+      if (orderFilterCreatedToIso) {
+        orderFilterCreatedToLabel.textContent = formatDisplayDate(orderFilterCreatedToIso);
+        orderFilterCreatedToBtn.classList.add("is-active");
+        if (orderFilterCreatedToClearBtn) orderFilterCreatedToClearBtn.classList.remove("hidden");
+      } else {
+        orderFilterCreatedToLabel.textContent = "Заказ по";
+        orderFilterCreatedToBtn.classList.remove("is-active");
+        if (orderFilterCreatedToClearBtn) orderFilterCreatedToClearBtn.classList.add("hidden");
       }
     }
   }
@@ -1348,16 +1378,67 @@
       renderOrdersTable();
     });
   }
+  if (orderFilterCreatedFromBtn) {
+    orderFilterCreatedFromBtn.addEventListener("click", function () {
+      openMiniDatePicker("Дата заказа — С", orderFilterCreatedFromIso, true, function (pickedIso) {
+        orderFilterCreatedFromIso = pickedIso || "";
+        if (orderFilterCreatedFromIso && orderFilterCreatedToIso && orderFilterCreatedFromIso > orderFilterCreatedToIso) {
+          var tmp = orderFilterCreatedFromIso;
+          orderFilterCreatedFromIso = orderFilterCreatedToIso;
+          orderFilterCreatedToIso = tmp;
+        }
+        updateFilterDateUI();
+        renderOrdersTable();
+      });
+    });
+  }
+  if (orderFilterCreatedFromClearBtn) {
+    orderFilterCreatedFromClearBtn.addEventListener("click", function () {
+      orderFilterCreatedFromIso = "";
+      updateFilterDateUI();
+      renderOrdersTable();
+    });
+  }
+  if (orderFilterCreatedToBtn) {
+    orderFilterCreatedToBtn.addEventListener("click", function () {
+      openMiniDatePicker("Дата заказа — По", orderFilterCreatedToIso, true, function (pickedIso) {
+        orderFilterCreatedToIso = pickedIso || "";
+        if (orderFilterCreatedFromIso && orderFilterCreatedToIso && orderFilterCreatedFromIso > orderFilterCreatedToIso) {
+          var tmp = orderFilterCreatedFromIso;
+          orderFilterCreatedFromIso = orderFilterCreatedToIso;
+          orderFilterCreatedToIso = tmp;
+        }
+        updateFilterDateUI();
+        renderOrdersTable();
+      });
+    });
+  }
+  if (orderFilterCreatedToClearBtn) {
+    orderFilterCreatedToClearBtn.addEventListener("click", function () {
+      orderFilterCreatedToIso = "";
+      updateFilterDateUI();
+      renderOrdersTable();
+    });
+  }
   if (orderResetFiltersBtn) {
     orderResetFiltersBtn.addEventListener("click", function () {
       if (orderSearchInput) orderSearchInput.value = "";
       orderFilterDateFromIso = "";
       orderFilterDateToIso = "";
+      orderFilterCreatedFromIso = "";
+      orderFilterCreatedToIso = "";
       updateFilterDateUI();
-      if (orderFilterGiftSelect) orderFilterGiftSelect.value = "ALL";
-      if (orderFilterExecutorSelect) orderFilterExecutorSelect.value = "ALL";
-      if (orderFilterStatusSelect) orderFilterStatusSelect.value = "all";
-      if (orderFilterWarehouseSelect) orderFilterWarehouseSelect.value = "ALL";
+      if (window.KASSA_MULTISELECT) {
+        window.KASSA_MULTISELECT.reset(orderFilterGiftSelect, true);
+        window.KASSA_MULTISELECT.reset(orderFilterExecutorSelect, true);
+        window.KASSA_MULTISELECT.reset(orderFilterStatusSelect, true);
+        window.KASSA_MULTISELECT.reset(orderFilterWarehouseSelect, true);
+      } else {
+        if (orderFilterGiftSelect) orderFilterGiftSelect.value = "ALL";
+        if (orderFilterExecutorSelect) orderFilterExecutorSelect.value = "ALL";
+        if (orderFilterStatusSelect) orderFilterStatusSelect.value = "all";
+        if (orderFilterWarehouseSelect) orderFilterWarehouseSelect.value = "ALL";
+      }
       renderOrdersTable();
     });
   }
@@ -1544,12 +1625,32 @@
     return html;
   }
 
+  function getOrderCreatedIso(o) {
+    if (!o) return "";
+    if (o.orderDate && /^\d{4}-\d{2}-\d{2}$/.test(String(o.orderDate))) {
+      return String(o.orderDate);
+    }
+    if (o.createdAt) {
+      var d = new Date(Number(o.createdAt) || o.createdAt);
+      if (!isNaN(d.getTime())) return toIsoDate(d);
+    }
+    return "";
+  }
+
   function renderOrdersTable() {
     var q = (orderSearchInput.value || "").trim().toLowerCase();
-    var fGift = orderFilterGiftSelect ? (orderFilterGiftSelect.value || "ALL") : "ALL";
-    var fExec = orderFilterExecutorSelect ? (orderFilterExecutorSelect.value || "ALL") : "ALL";
-    var fStatus = orderFilterStatusSelect.value || "all";
-    var fWh = orderFilterWarehouseSelect.value || "ALL";
+    var fGifts = window.KASSA_MULTISELECT
+      ? window.KASSA_MULTISELECT.getValues(orderFilterGiftSelect)
+      : (orderFilterGiftSelect && orderFilterGiftSelect.value && orderFilterGiftSelect.value.toUpperCase() !== "ALL" ? [orderFilterGiftSelect.value] : []);
+    var fExecs = window.KASSA_MULTISELECT
+      ? window.KASSA_MULTISELECT.getValues(orderFilterExecutorSelect)
+      : (orderFilterExecutorSelect && orderFilterExecutorSelect.value && orderFilterExecutorSelect.value.toUpperCase() !== "ALL" ? [orderFilterExecutorSelect.value] : []);
+    var fStatuses = window.KASSA_MULTISELECT
+      ? window.KASSA_MULTISELECT.getValues(orderFilterStatusSelect)
+      : (orderFilterStatusSelect && orderFilterStatusSelect.value && orderFilterStatusSelect.value.toUpperCase() !== "ALL" ? [orderFilterStatusSelect.value] : []);
+    var fWhs = window.KASSA_MULTISELECT
+      ? window.KASSA_MULTISELECT.getValues(orderFilterWarehouseSelect)
+      : (orderFilterWarehouseSelect && orderFilterWarehouseSelect.value && orderFilterWarehouseSelect.value.toUpperCase() !== "ALL" ? [orderFilterWarehouseSelect.value] : []);
 
     var numMap = buildOrderNumberMap();
     var phoneCounts = getPhoneCounts();
@@ -1560,20 +1661,25 @@
       var oSt = normalizeStatus(o.status);
       if (orderFilterDateFromIso && (!o.deliveryDate || o.deliveryDate < orderFilterDateFromIso)) return false;
       if (orderFilterDateToIso && (!o.deliveryDate || o.deliveryDate > orderFilterDateToIso)) return false;
-      if (fGift.toUpperCase() !== "ALL") {
+      if (orderFilterCreatedFromIso || orderFilterCreatedToIso) {
+        var oCreated = getOrderCreatedIso(o);
+        if (orderFilterCreatedFromIso && (!oCreated || oCreated < orderFilterCreatedFromIso)) return false;
+        if (orderFilterCreatedToIso && (!oCreated || oCreated > orderFilterCreatedToIso)) return false;
+      }
+      if (fGifts.length > 0) {
         var oItems = getOrderItems(o);
         var hasGift = false;
         for (var gi = 0; gi < oItems.length; gi++) {
-          if ((oItems[gi].giftName || "") === fGift) {
+          if (fGifts.indexOf(oItems[gi].giftName || "") !== -1) {
             hasGift = true;
             break;
           }
         }
         if (!hasGift) return false;
       }
-      if (fExec.toUpperCase() !== "ALL" && (o.orderType || "") !== fExec) return false;
-      if (fStatus.toUpperCase() !== "ALL" && oSt !== fStatus) return false;
-      if (fWh.toUpperCase() !== "ALL" && o.warehouse !== fWh) return false;
+      if (fExecs.length > 0 && fExecs.indexOf(o.orderType || "") === -1) return false;
+      if (fStatuses.length > 0 && fStatuses.indexOf(oSt) === -1) return false;
+      if (fWhs.length > 0 && fWhs.indexOf(o.warehouse || "") === -1) return false;
       if (q) {
         var hay = [
           String(numMap[o.id] || ""),
@@ -1608,17 +1714,17 @@
     var sumTotalQty = 0;
     var sumTotalMoney = 0;
     var sumByGift = {};
-    var isSpecificGiftFilter = fGift.toUpperCase() !== "ALL";
+    var isSpecificGiftFilter = fGifts.length > 0;
     for (var sIdx = 0; sIdx < filtered.length; sIdx++) {
       var so = filtered[sIdx];
       var soSt = normalizeStatus(so.status);
-      if (fStatus.toUpperCase() === "ALL" && soSt === "Отменён") continue;
+      if (fStatuses.length === 0 && soSt === "Отменён") continue;
       sumOrdersCount += 1;
       var sItems = getOrderItems(so);
       if (isSpecificGiftFilter) {
         for (var si1 = 0; si1 < sItems.length; si1++) {
           var sgName1 = sItems[si1].giftName || "Без названия";
-          if (sgName1 !== fGift) continue;
+          if (fGifts.indexOf(sgName1) === -1) continue;
           var sgQty1 = parseIntSafe(sItems[si1].qty) || 1;
           var sgSum1 = parseIntSafe(sItems[si1].total);
           sumTotalQty += sgQty1;
@@ -1985,21 +2091,29 @@
   function buildOrdersPdfFiltersText() {
     var parts = [];
     if (orderFilterDateFromIso && orderFilterDateToIso) {
-      parts.push("Период: с " + formatDisplayDate(orderFilterDateFromIso) + " по " + formatDisplayDate(orderFilterDateToIso));
+      parts.push("Выдача: с " + formatDisplayDate(orderFilterDateFromIso) + " по " + formatDisplayDate(orderFilterDateToIso));
     } else if (orderFilterDateFromIso) {
-      parts.push("С даты: " + formatDisplayDate(orderFilterDateFromIso));
+      parts.push("Выдача с: " + formatDisplayDate(orderFilterDateFromIso));
     } else if (orderFilterDateToIso) {
-      parts.push("По дату: " + formatDisplayDate(orderFilterDateToIso));
+      parts.push("Выдача по: " + formatDisplayDate(orderFilterDateToIso));
     }
-    var fGift = orderFilterGiftSelect ? orderFilterGiftSelect.value : "ALL";
-    var fExec = orderFilterExecutorSelect ? orderFilterExecutorSelect.value : "ALL";
-    var fSt = orderFilterStatusSelect ? orderFilterStatusSelect.value : "all";
-    var fWh = orderFilterWarehouseSelect ? orderFilterWarehouseSelect.value : "ALL";
+    if (orderFilterCreatedFromIso && orderFilterCreatedToIso) {
+      parts.push("Дата заказа: с " + formatDisplayDate(orderFilterCreatedFromIso) + " по " + formatDisplayDate(orderFilterCreatedToIso));
+    } else if (orderFilterCreatedFromIso) {
+      parts.push("Дата заказа с: " + formatDisplayDate(orderFilterCreatedFromIso));
+    } else if (orderFilterCreatedToIso) {
+      parts.push("Дата заказа по: " + formatDisplayDate(orderFilterCreatedToIso));
+    }
+    var ms = window.KASSA_MULTISELECT;
+    var fGift = ms ? ms.formatSummary(orderFilterGiftSelect) : (orderFilterGiftSelect && orderFilterGiftSelect.value.toUpperCase() !== "ALL" ? orderFilterGiftSelect.value : "");
+    var fExec = ms ? ms.formatSummary(orderFilterExecutorSelect) : (orderFilterExecutorSelect && orderFilterExecutorSelect.value.toUpperCase() !== "ALL" ? orderFilterExecutorSelect.value : "");
+    var fSt = ms ? ms.formatSummary(orderFilterStatusSelect) : (orderFilterStatusSelect && orderFilterStatusSelect.value.toUpperCase() !== "ALL" ? orderFilterStatusSelect.value : "");
+    var fWh = ms ? ms.formatSummary(orderFilterWarehouseSelect) : (orderFilterWarehouseSelect && orderFilterWarehouseSelect.value.toUpperCase() !== "ALL" ? orderFilterWarehouseSelect.value : "");
     var q = orderSearchInput ? String(orderSearchInput.value || "").trim() : "";
-    if (fGift && fGift.toUpperCase() !== "ALL") parts.push("Подарок: " + fGift);
-    if (fExec && fExec.toUpperCase() !== "ALL") parts.push("Исполнитель: " + fExec);
-    if (fSt && fSt.toUpperCase() !== "ALL") parts.push("Статус: " + fSt);
-    if (fWh && fWh.toUpperCase() !== "ALL") parts.push("Склад: " + fWh);
+    if (fGift) parts.push("Подарки: " + fGift);
+    if (fExec) parts.push("Исполнители: " + fExec);
+    if (fSt) parts.push("Статусы: " + fSt);
+    if (fWh) parts.push("Склады: " + fWh);
     if (q) parts.push("Поиск: «" + q + "»");
     return parts.length ? parts.join(" · ") : "Все заказы (без фильтров)";
   }
@@ -4579,6 +4693,12 @@
 
   // Инициализация модуля заказов
   populateOrderDropdowns();
+  if (window.KASSA_MULTISELECT) {
+    window.KASSA_MULTISELECT.enhance(orderFilterGiftSelect);
+    window.KASSA_MULTISELECT.enhance(orderFilterExecutorSelect);
+    window.KASSA_MULTISELECT.enhance(orderFilterStatusSelect);
+    window.KASSA_MULTISELECT.enhance(orderFilterWarehouseSelect);
+  }
   resetOrderForm();
   renderOrdersTable();
   renderGiftsDashboard();

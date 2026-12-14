@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261213_ai1">
+  <link rel="stylesheet" href="styles.css?v=20261214_ms1">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -594,16 +594,16 @@
             <div class="journal-toolbar">
               <div class="journal-filters">
                 <input type="search" id="orderSearchInput" class="ui-input compact-select" placeholder="Поиск по телефону / заметке" style="width: 175px;">
-                <div class="wh-date-range-group">
+                <div class="wh-date-range-group" title="Фильтр по дате выдачи заказа">
                   <div class="date-filter-wrap">
                     <button type="button" id="orderFilterDateFromBtn" class="ui-input compact-select date-filter-btn wh-date-range-btn" title="Дата выдачи (с)">
                       <svg class="date-filter-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
                         <rect x="3" y="4.5" width="14" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.6"/>
                         <path d="M3 8.5H17M6.5 2.5V5M13.5 2.5V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
                       </svg>
-                      <span id="orderFilterDateFromLabel">С даты</span>
+                      <span id="orderFilterDateFromLabel">Выдача с</span>
                     </button>
-                    <button type="button" id="orderFilterDateFromClearBtn" class="date-filter-clear hidden" title="Сбросить дату начала">✕</button>
+                    <button type="button" id="orderFilterDateFromClearBtn" class="date-filter-clear hidden" title="Сбросить дату выдачи (с)">✕</button>
                   </div>
                   <span class="wh-date-range-sep">—</span>
                   <div class="date-filter-wrap">
@@ -612,9 +612,32 @@
                         <rect x="3" y="4.5" width="14" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.6"/>
                         <path d="M3 8.5H17M6.5 2.5V5M13.5 2.5V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
                       </svg>
-                      <span id="orderFilterDateToLabel">По дату</span>
+                      <span id="orderFilterDateToLabel">Выдача по</span>
                     </button>
-                    <button type="button" id="orderFilterDateToClearBtn" class="date-filter-clear hidden" title="Сбросить дату окончания">✕</button>
+                    <button type="button" id="orderFilterDateToClearBtn" class="date-filter-clear hidden" title="Сбросить дату выдачи (по)">✕</button>
+                  </div>
+                </div>
+                <div class="wh-date-range-group" title="Фильтр по дате оформления (ввода) заказа">
+                  <div class="date-filter-wrap">
+                    <button type="button" id="orderFilterCreatedFromBtn" class="ui-input compact-select date-filter-btn wh-date-range-btn" title="Дата заказа (с)">
+                      <svg class="date-filter-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                        <rect x="3" y="4.5" width="14" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.6"/>
+                        <path d="M3 8.5H17M6.5 2.5V5M13.5 2.5V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                      </svg>
+                      <span id="orderFilterCreatedFromLabel">Заказ с</span>
+                    </button>
+                    <button type="button" id="orderFilterCreatedFromClearBtn" class="date-filter-clear hidden" title="Сбросить дату заказа (с)">✕</button>
+                  </div>
+                  <span class="wh-date-range-sep">—</span>
+                  <div class="date-filter-wrap">
+                    <button type="button" id="orderFilterCreatedToBtn" class="ui-input compact-select date-filter-btn wh-date-range-btn" title="Дата заказа (по)">
+                      <svg class="date-filter-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                        <rect x="3" y="4.5" width="14" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.6"/>
+                        <path d="M3 8.5H17M6.5 2.5V5M13.5 2.5V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                      </svg>
+                      <span id="orderFilterCreatedToLabel">Заказ по</span>
+                    </button>
+                    <button type="button" id="orderFilterCreatedToClearBtn" class="date-filter-clear hidden" title="Сбросить дату заказа (по)">✕</button>
                   </div>
                 </div>
                 <select id="orderFilterGiftSelect" class="ui-select compact-select" style="width: 155px;">
@@ -1944,10 +1967,10 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="auth.js"></script>
-  <script src="app.js?v=20261213_ai1"></script>
-  <script src="orders.js?v=20261213_ai1"></script>
-  <script src="warehouse.js?v=20261213_ai1"></script>
-  <script src="documents.js?v=20261213_ai1"></script>
-  <script src="ai_assistant.js?v=20261213_ai1"></script>
+  <script src="app.js?v=20261214_ms1"></script>
+  <script src="orders.js?v=20261214_ms1"></script>
+  <script src="warehouse.js?v=20261214_ms1"></script>
+  <script src="documents.js?v=20261214_ms1"></script>
+  <script src="ai_assistant.js?v=20261214_ms1"></script>
 </body>
 </html>

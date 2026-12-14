@@ -2477,20 +2477,45 @@
     renderWarehouseTable();
   });
 
+  function getWhFilterTypes() {
+    if (window.KASSA_MULTISELECT) return window.KASSA_MULTISELECT.getValues(whFilterTypeSelect);
+    return whFilterTypeSelect.value && whFilterTypeSelect.value !== "all" ? [whFilterTypeSelect.value] : [];
+  }
+
+  function matchesWhTypes(item, types) {
+    if (!types || !types.length) return true;
+    for (var i = 0; i < types.length; i++) {
+      var t = types[i];
+      if (t === "no_price") {
+        if (item.type !== "out" && parseNum(item.price) <= 0) return true;
+      } else if (item.type === t) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   whSearchInput.addEventListener("input", renderWarehouseTable);
   whFilterSupplierSelect.addEventListener("change", renderWarehouseTable);
   whFilterProductSelect.addEventListener("change", renderWarehouseTable);
   whFilterTypeSelect.addEventListener("change", function () {
     if (whFilterNoPriceBtn) {
-      whFilterNoPriceBtn.classList.toggle("is-active", whFilterTypeSelect.value === "no_price");
+      var curTypes = getWhFilterTypes();
+      whFilterNoPriceBtn.classList.toggle("is-active", curTypes.indexOf("no_price") !== -1);
     }
     renderWarehouseTable();
   });
   if (whFilterNoPriceBtn) {
     whFilterNoPriceBtn.addEventListener("click", function () {
-      var nextVal = whFilterTypeSelect.value === "no_price" ? "all" : "no_price";
-      whFilterTypeSelect.value = nextVal;
-      whFilterNoPriceBtn.classList.toggle("is-active", nextVal === "no_price");
+      var curTypes = getWhFilterTypes();
+      var hasNoPrice = curTypes.indexOf("no_price") !== -1;
+      if (window.KASSA_MULTISELECT) {
+        var nextTypes = hasNoPrice ? [] : ["no_price"];
+        window.KASSA_MULTISELECT.setValues(whFilterTypeSelect, nextTypes, true);
+      } else {
+        whFilterTypeSelect.value = hasNoPrice ? "all" : "no_price";
+      }
+      whFilterNoPriceBtn.classList.toggle("is-active", !hasNoPrice);
       renderWarehouseTable();
     });
   }
@@ -2548,7 +2573,16 @@
       var row = e.target && e.target.closest("[data-sup-filter]");
       if (!row) return;
       var sup = row.getAttribute("data-sup-filter");
-      whFilterSupplierSelect.value = whFilterSupplierSelect.value === sup ? "ALL" : sup;
+      if (window.KASSA_MULTISELECT) {
+        var cur = window.KASSA_MULTISELECT.getValues(whFilterSupplierSelect);
+        if (cur.length === 1 && cur[0] === sup) {
+          window.KASSA_MULTISELECT.reset(whFilterSupplierSelect, true);
+        } else {
+          window.KASSA_MULTISELECT.setValues(whFilterSupplierSelect, [sup], true);
+        }
+      } else {
+        whFilterSupplierSelect.value = whFilterSupplierSelect.value === sup ? "ALL" : sup;
+      }
       renderWarehouseTable();
     });
   }
@@ -2628,20 +2662,20 @@
 
     // Фильтрация
     var q = String(whSearchInput.value || "").trim().toLowerCase();
-    var fSup = whFilterSupplierSelect.value || "ALL";
-    var fProd = whFilterProductSelect.value || "ALL";
-    var fType = whFilterTypeSelect.value || "all";
+    var fSups = window.KASSA_MULTISELECT
+      ? window.KASSA_MULTISELECT.getValues(whFilterSupplierSelect)
+      : (whFilterSupplierSelect.value && whFilterSupplierSelect.value !== "ALL" ? [whFilterSupplierSelect.value] : []);
+    var fProds = window.KASSA_MULTISELECT
+      ? window.KASSA_MULTISELECT.getValues(whFilterProductSelect)
+      : (whFilterProductSelect.value && whFilterProductSelect.value !== "ALL" ? [whFilterProductSelect.value] : []);
+    var fTypes = getWhFilterTypes();
 
     var filtered = entries.filter(function (item) {
       if (whFilterDateFromIso && (!item.date || item.date < whFilterDateFromIso)) return false;
       if (whFilterDateToIso && (!item.date || item.date > whFilterDateToIso)) return false;
-      if (fSup !== "ALL" && (item.supplier || "") !== fSup) return false;
-      if (fProd !== "ALL" && (item.type !== "in" || item.name !== fProd)) return false;
-      if (fType === "no_price") {
-        if (item.type === "out" || parseNum(item.price) > 0) return false;
-      } else if (fType !== "all" && item.type !== fType) {
-        return false;
-      }
+      if (fSups.length > 0 && fSups.indexOf(item.supplier || "") === -1) return false;
+      if (fProds.length > 0 && (item.type !== "in" || fProds.indexOf(item.name || "") === -1)) return false;
+      if (!matchesWhTypes(item, fTypes)) return false;
       if (q) {
         var linkedProd = item.type === "in" ? findProductByName(item.name) : null;
         var hay = [
@@ -3081,9 +3115,16 @@
       whFilterDateFromIso = "";
       whFilterDateToIso = "";
       updateFilterDateUI();
-      whFilterSupplierSelect.value = "ALL";
-      whFilterProductSelect.value = "ALL";
-      whFilterTypeSelect.value = "all";
+      if (window.KASSA_MULTISELECT) {
+        window.KASSA_MULTISELECT.reset(whFilterSupplierSelect, true);
+        window.KASSA_MULTISELECT.reset(whFilterProductSelect, true);
+        window.KASSA_MULTISELECT.reset(whFilterTypeSelect, true);
+      } else {
+        whFilterSupplierSelect.value = "ALL";
+        whFilterProductSelect.value = "ALL";
+        whFilterTypeSelect.value = "all";
+      }
+      if (whFilterNoPriceBtn) whFilterNoPriceBtn.classList.remove("is-active");
       renderWarehouseTable();
     });
   }
@@ -4728,20 +4769,20 @@
   // ==================== ОТЧЁТ EXCEL (.XLSX) / PDF ПО АКТИВНЫМ ФИЛЬТРАМ ====================
   function getFilteredSortedEntries() {
     var q = String(whSearchInput.value || "").trim().toLowerCase();
-    var fSup = whFilterSupplierSelect.value || "ALL";
-    var fProd = whFilterProductSelect.value || "ALL";
-    var fType = whFilterTypeSelect.value || "all";
+    var fSups = window.KASSA_MULTISELECT
+      ? window.KASSA_MULTISELECT.getValues(whFilterSupplierSelect)
+      : (whFilterSupplierSelect.value && whFilterSupplierSelect.value !== "ALL" ? [whFilterSupplierSelect.value] : []);
+    var fProds = window.KASSA_MULTISELECT
+      ? window.KASSA_MULTISELECT.getValues(whFilterProductSelect)
+      : (whFilterProductSelect.value && whFilterProductSelect.value !== "ALL" ? [whFilterProductSelect.value] : []);
+    var fTypes = getWhFilterTypes();
 
     var filtered = entries.filter(function (item) {
       if (whFilterDateFromIso && (!item.date || item.date < whFilterDateFromIso)) return false;
       if (whFilterDateToIso && (!item.date || item.date > whFilterDateToIso)) return false;
-      if (fSup !== "ALL" && (item.supplier || "") !== fSup) return false;
-      if (fProd !== "ALL" && (item.type !== "in" || item.name !== fProd)) return false;
-      if (fType === "no_price") {
-        if (item.type === "out" || parseNum(item.price) > 0) return false;
-      } else if (fType !== "all" && item.type !== fType) {
-        return false;
-      }
+      if (fSups.length > 0 && fSups.indexOf(item.supplier || "") === -1) return false;
+      if (fProds.length > 0 && (item.type !== "in" || fProds.indexOf(item.name || "") === -1)) return false;
+      if (!matchesWhTypes(item, fTypes)) return false;
       if (q) {
         var linkedProd = item.type === "in" ? findProductByName(item.name) : null;
         var hay = [
@@ -4782,14 +4823,13 @@
     } else if (whFilterDateToIso) {
       parts.push("Период: по " + formatDisplayDate(whFilterDateToIso));
     }
-    var fSup = whFilterSupplierSelect.value || "ALL";
-    if (fSup !== "ALL") parts.push("Поставщик: " + fSup);
-    var fProd = whFilterProductSelect.value || "ALL";
-    if (fProd !== "ALL") parts.push("Товар: " + fProd);
-    var fType = whFilterTypeSelect.value || "all";
-    if (fType === "in") parts.push("Операции: Только приход");
-    else if (fType === "out") parts.push("Операции: Только расход");
-    else if (fType === "no_price") parts.push("Операции: Пустая цена (0 ₸)");
+    var ms = window.KASSA_MULTISELECT;
+    var fSupTxt = ms ? ms.formatSummary(whFilterSupplierSelect) : (whFilterSupplierSelect.value !== "ALL" ? whFilterSupplierSelect.value : "");
+    if (fSupTxt) parts.push("Поставщик: " + fSupTxt);
+    var fProdTxt = ms ? ms.formatSummary(whFilterProductSelect) : (whFilterProductSelect.value !== "ALL" ? whFilterProductSelect.value : "");
+    if (fProdTxt) parts.push("Товар: " + fProdTxt);
+    var fTypeTxt = ms ? ms.formatSummary(whFilterTypeSelect) : "";
+    if (fTypeTxt) parts.push("Операции: " + fTypeTxt);
     var q = String(whSearchInput.value || "").trim();
     if (q) parts.push("Поиск: «" + q + "»");
     return parts.length ? parts.join(" · ") : "Все записи (без фильтров)";
@@ -4797,8 +4837,10 @@
 
   function buildReportFilename(ext) {
     var today = toIsoDate(new Date());
-    var fSup = whFilterSupplierSelect.value || "ALL";
-    var supPart = fSup !== "ALL" ? "_" + fSup.replace(/[^\wа-яА-ЯёЁ-]+/g, "_") : "";
+    var fSups = window.KASSA_MULTISELECT ? window.KASSA_MULTISELECT.getValues(whFilterSupplierSelect) : [];
+    var supPart = fSups.length === 1
+      ? "_" + fSups[0].replace(/[^\wа-яА-ЯёЁ-]+/g, "_")
+      : (fSups.length > 1 ? "_" + fSups.length + "_postavshikov" : "");
     return "Sklad_Sladosty" + supPart + "_" + today + "." + ext;
   }
 
@@ -5856,6 +5898,11 @@
   // Инициализация и синхронизация с облаком Supabase
   populateBoxesDropdown();
   populateDropdowns();
+  if (window.KASSA_MULTISELECT) {
+    window.KASSA_MULTISELECT.enhance(whFilterSupplierSelect);
+    window.KASSA_MULTISELECT.enhance(whFilterProductSelect);
+    window.KASSA_MULTISELECT.enhance(whFilterTypeSelect);
+  }
   resetForm(false);
   updatePendingUI();
   updateTrashCountUI();

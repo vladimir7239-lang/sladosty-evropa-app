@@ -5026,6 +5026,204 @@ body.view-mobile .list-add-row > button {
   min-width: 0 !important;
 }
 
+/* ==================== МУЛЬТИВЫБОР В ВЫПАДАЮЩИХ СПИСКАХ ФИЛЬТРОВ ==================== */
+.ms-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 120px;
+  max-width: 100%;
+}
+
+.ms-wrap-col {
+  width: 100% !important;
+  min-width: 90px;
+}
+
+.ms-native-select {
+  display: none !important;
+}
+
+.ms-trigger {
+  width: 100%;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  text-align: left;
+  cursor: pointer;
+  background-image: none !important;
+  padding-right: 10px !important;
+  white-space: nowrap;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ms-trigger-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ms-trigger-caret {
+  font-size: 11px;
+  opacity: 0.65;
+  flex-shrink: 0;
+  transition: transform 0.14s ease;
+}
+
+.ms-trigger.is-open .ms-trigger-caret {
+  transform: rotate(180deg);
+}
+
+.ms-trigger.is-filtered {
+  border-color: var(--brand-green-dark) !important;
+  background-color: var(--brand-green-soft) !important;
+  color: var(--brand-green-dark) !important;
+  font-weight: 700;
+}
+
+.ms-menu {
+  position: fixed;
+  z-index: 120;
+  background: #ffffff;
+  border: 1px solid #d5cab9;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(31, 24, 19, 0.18);
+  display: flex;
+  flex-direction: column;
+  max-height: 310px;
+  overflow: hidden;
+}
+
+.ms-menu.hidden {
+  display: none !important;
+}
+
+.ms-search-wrap {
+  padding: 7px 8px;
+  border-bottom: 1px solid #ece4d8;
+  background: #faf7f2;
+  flex-shrink: 0;
+}
+
+.ms-search-input {
+  width: 100%;
+  height: 32px;
+  padding: 4px 9px;
+  border: 1px solid #d7cbb8;
+  border-radius: 8px;
+  font-size: 13px;
+  outline: none;
+  background: #ffffff;
+  color: #1f1813;
+  box-sizing: border-box;
+}
+
+.ms-search-input:focus {
+  border-color: var(--brand-green-dark);
+}
+
+.ms-list {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px;
+  flex: 1 1 auto;
+}
+
+.ms-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #2d1e17;
+  cursor: pointer;
+  line-height: 1.25;
+  transition: background 0.1s ease;
+}
+
+.ms-item:hover {
+  background: #f6f1e9;
+}
+
+.ms-item.is-checked {
+  background: var(--brand-green-soft);
+  color: var(--brand-green-dark);
+  font-weight: 700;
+}
+
+.ms-item-all {
+  border-bottom: 1px solid #eee6da;
+  border-radius: 8px 8px 0 0;
+  margin-bottom: 2px;
+  font-weight: 700;
+}
+
+.ms-item input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--brand-green-dark);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.ms-item span {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.ms-empty {
+  padding: 12px 8px;
+  text-align: center;
+  font-size: 12.5px;
+  color: #8b7d70;
+}
+
+.ms-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-top: 1px solid #ece4d8;
+  background: #faf7f2;
+  flex-shrink: 0;
+}
+
+.ms-footer-btn {
+  border: 1px solid #d7cbb8;
+  background: #ffffff;
+  color: #2d1e17;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ms-footer-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ms-done-btn {
+  background: var(--brand-green-dark);
+  border-color: var(--brand-green-dark);
+  color: #ffffff;
+}
+
+body.view-mobile .ms-wrap {
+  width: 100% !important;
+  min-width: 0 !important;
+}
+
 /* ==================== ПЛАВАЮЩИЙ ИИ-ПОМОЩНИК ==================== */
 .ai-assistant-fab {
   position: fixed;

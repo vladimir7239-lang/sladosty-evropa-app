@@ -2955,8 +2955,9 @@
       var o = orders[i];
       var st = normalizeStatus(o.status);
       if (st === "Отменён" || !o.deliveryDate || o.deliveryDate.indexOf(monthPrefix) !== 0) continue;
-      // В режиме покрытия остатком «В наличии» учитываем только ещё НЕ выданные заказы
-      if (stockMode && st === "Выдан") continue;
+      // В режиме покрытия остатком «В наличии» учитываем только ещё НЕ собранные заказы («Принят»),
+      // так как заказы со статусом «Собран» / «Выдан» уже укомплектованы и не расходуют нераспределённый остаток
+      if (stockMode && st !== "Принят") continue;
       var its = getOrderItems(o);
       for (var j = 0; j < its.length; j++) {
         var gn = its[j].giftName || "Подарок";
@@ -2999,7 +3000,7 @@
       var totalFree = Math.max(0, stockInfo.totalStock - totalMonthQty);
       ctx.fillStyle = "#685449";
       ctx.font = "600 14px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
-      ctx.fillText(filterLabel + "   (только не выданные заказы)", 32, 66);
+      ctx.fillText(filterLabel + "   (только не собранные заказы — «Принят»)", 32, 66);
 
       // Сводная плашка остатка прямо внутри Canvas (попадает и в WhatsApp PNG)
       var pillY = 76;
@@ -3016,7 +3017,7 @@
       var xPos = 44 + ctx.measureText(p1).width + 24;
 
       ctx.fillStyle = "#2d1e17";
-      var p2 = "·   К выдаче: " + formatPlainNumber(totalMonthQty) + " шт.";
+      var p2 = "·   Не собрано: " + formatPlainNumber(totalMonthQty) + " шт.";
       ctx.fillText(p2, xPos, pillY + 20);
       xPos += ctx.measureText(p2).width + 24;
 
@@ -3044,7 +3045,7 @@
       ctx.textAlign = "center";
       ctx.fillText(
         stockMode
-          ? "Нет не выданных заказов в этом месяце по выбранным подаркам"
+          ? "Нет не собранных заказов («Принят») в этом месяце по выбранным подаркам"
           : "Нет выдач подарков в этом месяце по выбранному фильтру",
         W / 2,
         H / 2

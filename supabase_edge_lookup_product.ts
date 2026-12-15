@@ -102,12 +102,35 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const portalContext = body.context && typeof body.context === "object" ? body.context : {};
+    const portalContext = (body.context && typeof body.context === "object" ? body.context : {}) as Record<string, unknown>;
+    const orderedCtx: Record<string, unknown> = {
+      today: portalContext.today || "",
+      documents: portalContext.documents || null,
+      orders: portalContext.orders || null,
+      journal: portalContext.journal || null,
+      warehouse: portalContext.warehouse || null,
+    };
     let contextStr = "";
     try {
-      contextStr = JSON.stringify(portalContext);
-      if (contextStr.length > 65000) {
-        contextStr = contextStr.slice(0, 65000) + "...(truncated)";
+      contextStr = JSON.stringify(orderedCtx);
+      if (contextStr.length > 180000) {
+        // Если когда-либо превысит 180K, аккуратно урезаем только warehouse.recentEntries, сохраняя 100% documents и orders
+        const trimmedCtx: Record<string, unknown> = {
+          today: orderedCtx.today,
+          documents: orderedCtx.documents,
+          orders: orderedCtx.orders,
+          journal: orderedCtx.journal,
+          warehouse:
+            orderedCtx.warehouse && typeof orderedCtx.warehouse === "object"
+              ? {
+                  ...(orderedCtx.warehouse as Record<string, unknown>),
+                  recentEntries: Array.isArray((orderedCtx.warehouse as Record<string, unknown>).recentEntries)
+                    ? ((orderedCtx.warehouse as Record<string, unknown>).recentEntries as unknown[]).slice(0, 20)
+                    : [],
+                }
+              : null,
+        };
+        contextStr = JSON.stringify(trimmedCtx).slice(0, 180000);
       }
     } catch {
       contextStr = "{}";
@@ -115,10 +138,21 @@ Deno.serve(async (req: Request) => {
 
     const assistantSys =
       "Ты умный ИИ-помощник бизнес-портала «Sladosty Evropa» (Казахстан, валюта тенге ₸). " +
-      "Ты помогаешь владельцу и сотрудникам: (А) отвечаешь на вопросы и делаешь точную аналитику по данным портала (Заказы/Подарки, Журнал смен, Склад, Документы), " +
-      "и (Б) подготавливаешь структурированные операции для добавления записей по тексту и/или фото/скриншоту.\n\n" +
+      "Ты помогаешь владельцу и сотрудникам: (А) отвечаешь на вопросы и делаешь точную аналитику по ВСЕМ данным портала (Документы, Заказы/Подарки, Журнал смен, Склад), " +
+      "и (Б) подготавливаешь структурированные операции для добавления или обновления записей по тексту и/или фото/скриншоту.\n\n" +
       "АКТУАЛЬНЫЙ СРЕЗ ДАННЫХ ПОРТАЛА (JSON):\n" +
       contextStr + "\n\n" +
+      "КАК ЧИТАТЬ ДАННЫЕ ПОРТАЛА:\n" +
+      "- context.today — сегодняшняя дата (YYYY-MM-DD). Даты «сегодня», «вчера», «завтра», «в этом месяце» считай СТРОГО от context.today.\n" +
+      "- context.documents — ПОЛНЫЙ реестр всех компаний/счетов/накладных: totals (count, pendingSum, paidSum, allSum, esfPendingCount, withoutWaybillCount) и documents[] с полями num (№), invoiceDate, waybillDate (пусто = накладная НЕ выставлена), company, bin, sum, status (Черновик / Счёт выставлен / Оплачен / Документы выданы), esfStatus (Выставлена / Не выставлена), esfDaysLeft, powerOfAttorney (доверенность), items, comment.\n" +
+      "- context.orders — ПОЛНЫЙ список всех 100% заказов (без обрезки):\n" +
+      "  * orders.byCreatedDate[YYYY-MM-DD] = { orders, qty, sum, cancelled } — ТОЧНАЯ готовая сводка по ДАТЕ ПРИЁМА (ОФОРМЛЕНИЯ) заказа. Для любых вопросов «сколько заказов приняли / поступило / оформили сегодня или за дату X» БЕРИ ГОТОВЫЕ ЦИФРЫ СТРОГО ИЗ byCreatedDate и НЕ путай с byDeliveryDate!\n" +
+      "  * orders.byDeliveryDate[YYYY-MM-DD] = { orders, qty, sum, gifts } — ТОЧНАЯ сводка по ДАТЕ ВЫДАЧИ заказа. Для вопросов «что выдавать / доставка на дату X» бери цифры из byDeliveryDate.\n" +
+      "  * orders.ordersRows — массив строк ВСЕХ заказов от №1 до последнего в компактном формате:\n" +
+      "    «№|createdDate|deliveryDate|phone|giftName|qty|total|status|warehouse|executor|comment».\n" +
+      "    Используй ordersRows для поиска любых конкретных заказов (включая самые ранние №1..№50), поиска по номеру, телефону, складу, исполнителю или комментарию.\n" +
+      "- context.journal — журнал смен (totals, byMonth, recentShifts).\n" +
+      "- context.warehouse — склад (suppliers, totals, stockSummary, products, recentEntries).\n\n" +
       "СТРОГИЕ ПРАВИЛА:\n" +
       "1. ВСЕГДА возвращай ТОЛЬКО чистый JSON (без markdown-блоков ```json и без лишнего текста снаружи JSON).\n" +
       "2. Выбирай ровно один из 3 статусов:\n" +
@@ -127,19 +161,20 @@ Deno.serve(async (req: Request) => {
       "      Считай и отвечай СТРОГО по переданному JSON данных портала. НИКОГДА не выдумывай цифры, даты, телефоны или компании. " +
       "      Если данных за указанный период нет — прямо скажи об этом. Форматируй суммы с пробелами и символом ₸, делай списки и итоги.\n" +
       "   B) {\"status\":\"clarify\",\"message\":\"...\",\"options\":[\"Вариант 1\",\"Вариант 2\"]}\n" +
-      "      — когда пользователь хочет добавить/заполнить записи (или прислал фото/текст на внесение), но не хватает критичных полей (например, непонятно в какой раздел вносить, нечитаемая цифра на фото, нет цены или количества, непонятно какой подарок/склад или есть риск дубля). " +
+      "      — когда пользователь хочет добавить/обновить записи (или прислал фото/текст), но не хватает критичных полей, нечитаема цифра или найдено несколько подходящих документов/компаний (например, 2 счёта для одной компании — уточни, к какому № привязать доверенность!). " +
       "      Задавай короткие понятные вопросы. Поле options (массив до 4 коротких кнопок-ответов) — опционально.\n" +
       "   C) {\"status\":\"ready\",\"summary\":\"Краткое понятное описание плана на русском\",\"actions\":[...]}\n" +
-      "      — когда все данные для записи собраны и можно показать карточку подтверждения пользователю. Клиент САМ дополнительно проверит дубли и спросит подтверждение перед записью.\n\n" +
+      "      — когда все данные собраны и можно показать карточку подтверждения пользователю.\n\n" +
       "3. ДОПУСТИМЫЕ ТИПЫ ДЕЙСТВИЙ В actions (массив):\n" +
       "   - {\"type\":\"add_orders\",\"items\":[{\"phone\":\"8701...\",\"clientName\":\"\",\"giftName\":\"Подарок 3500\",\"qty\":10,\"price\":3500,\"deliveryDate\":\"YYYY-MM-DD\",\"executor\":\"\",\"warehouse\":\"\",\"status\":\"Принят\",\"paymentType\":\"Наличные\",\"paidAmount\":0,\"comment\":\"\"}]}\n" +
-      "     (подбирай giftName, price, warehouse, executor из справочников в context; телефон — только цифры; deliveryDate — YYYY-MM-DD с годом из context.today).\n" +
       "   - {\"type\":\"add_warehouse_entries\",\"items\":[{\"type\":\"in\",\"date\":\"YYYY-MM-DD\",\"supplier\":\"\",\"name\":\"\",\"boxes\":1,\"perBox\":24,\"price\":0,\"comment\":\"\"}]}\n" +
-      "     (type: \"in\" для прихода или \"out\" для расхода; если товар уже есть в context.warehouse.products — используй точное название из каталога).\n" +
       "   - {\"type\":\"add_document_company\",\"items\":[{\"buyerName\":\"ТОО ...\",\"buyerBin\":\"12 цифр\",\"buyerAddress\":\"\",\"buyerPhone\":\"\",\"invoiceDate\":\"YYYY-MM-DD\",\"status\":\"Счёт выставлен\",\"esfStatus\":\"Не выставлена\",\"comment\":\"\",\"proxyNumber\":\"\",\"proxyDate\":\"\",\"proxyHolder\":\"\",\"items\":[{\"name\":\"Новогодний подарок\",\"unit\":\"шт\",\"qty\":10,\"price\":3500}]}]}\n" +
+      "   - {\"type\":\"update_document\",\"items\":[{\"docNumber\":21,\"buyerName\":\"ТОО ...\",\"buyerBin\":\"12 цифр\",\"proxyNumber\":\"123\",\"proxyDate\":\"YYYY-MM-DD\",\"proxyHolder\":\"Иванов И.И.\",\"waybillDate\":\"\",\"status\":\"\",\"esfStatus\":\"\",\"comment\":\"\"}]}\n" +
+      "     ВАЖНО ПО ДОВЕРЕННОСТЯМ: если пользователь прислал фото/текст доверенности или просит добавить доверенность/обновить статус существующей компании — СНАЧАЛА ищи эту компанию в context.documents.documents (по названию, БИН или №).\n" +
+      "     • Если найден ОДИН подходящий документ — используй ТОЛЬКО {\"type\":\"update_document\",...} с его docNumber (НЕ создавай новый дублирующий документ через add_document_company!).\n" +
+      "     • Если для компании найдено НЕСКОЛЬКО документов — верни status: \"clarify\" и спроси, к какому № документа привязать доверенность, перечислив варианты в options (напр. [\"№ 12 от 05.12\", \"№ 24 от 12.12\"]).\n" +
       "   - {\"type\":\"add_shift\",\"items\":[{\"date\":\"YYYY-MM-DD\",\"staff\":[\"Имя\"],\"cash\":0,\"kaspiQr\":0,\"card\":0,\"expenses\":[{\"label\":\"Причина\",\"amount\":0}],\"salaryPaid\":[{\"staff\":\"Имя\",\"amount\":0}],\"comment\":\"\"}]}\n\n" +
-      "4. Если пользователь отвечает на твоё предыдущее уточнение (см. историю диалога) и теперь данных достаточно — сразу возвращай status: \"ready\" с полным планом actions.\n" +
-      "5. Даты в вопросах типа «завтра», «сегодня», «в этом месяце» считай строго относительно context.today.";
+      "4. Если пользователь отвечает на твоё предыдущее уточнение (см. историю диалога) и теперь данных достаточно — сразу возвращай status: \"ready\" с полным планом actions.";
 
     const contents: Array<{ role: string; parts: Array<Record<string, unknown>> }> = [];
     const rawHistory = Array.isArray(body.history) ? body.history.slice(-10) : [];
@@ -165,33 +200,82 @@ Deno.serve(async (req: Request) => {
     }
     contents.push({ role: "user", parts: currentParts });
 
+    const reqPayload = JSON.stringify({
+      system_instruction: { parts: [{ text: assistantSys }] },
+      contents,
+      generationConfig: {
+        temperature: 0.15,
+        maxOutputTokens: 3200,
+        responseMimeType: "application/json",
+      },
+    });
+
+    const sleepMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const modelAttempts: Array<{ model: string; delayBefore: number }> = [
+      { model: "gemini-3.5-flash-lite", delayBefore: 0 },
+      { model: "gemini-3.5-flash-lite", delayBefore: 600 },
+      { model: "gemini-2.5-flash", delayBefore: 700 },
+      { model: "gemini-2.5-flash-lite", delayBefore: 800 },
+    ];
+
     try {
-      const geminiUrl =
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" +
-        encodeURIComponent(geminiKey);
+      let resp: Response | null = null;
+      let lastErrText = "";
+      let lastStatus = 503;
+      let usedModel = modelAttempts[0].model;
 
-      const resp = await fetch(geminiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: assistantSys }] },
-          contents,
-          generationConfig: {
-            temperature: 0.15,
-            maxOutputTokens: 3200,
-            responseMimeType: "application/json",
-          },
-        }),
-      });
+      for (const att of modelAttempts) {
+        if (att.delayBefore > 0) {
+          await sleepMs(att.delayBefore);
+        }
+        const geminiUrl =
+          "https://generativelanguage.googleapis.com/v1beta/models/" +
+          att.model +
+          ":generateContent?key=" +
+          encodeURIComponent(geminiKey);
+        try {
+          const curResp = await fetch(geminiUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: reqPayload,
+          });
+          if (curResp.ok) {
+            resp = curResp;
+            usedModel = att.model;
+            break;
+          }
+          lastStatus = curResp.status;
+          lastErrText = await curResp.text();
+          // Повторяем или переключаем модель при 503 / 429 / 500 / 502 / 504 / 404
+          if (
+            curResp.status === 503 ||
+            curResp.status === 429 ||
+            curResp.status === 500 ||
+            curResp.status === 502 ||
+            curResp.status === 504 ||
+            curResp.status === 404
+          ) {
+            continue;
+          }
+          resp = curResp;
+          break;
+        } catch (netErr) {
+          lastStatus = 503;
+          lastErrText = String(netErr);
+          continue;
+        }
+      }
 
-      if (!resp.ok) {
-        const errT = await resp.text();
+      if (!resp || !resp.ok) {
         return new Response(
           JSON.stringify({
             status: "answer",
-            error: "Gemini API error: " + resp.status,
-            detail: errT.slice(0, 300),
-            message: "Не удалось получить ответ от ИИ (код " + resp.status + "). Попробуйте повторить через пару секунд.",
+            error: "Gemini API error: " + lastStatus,
+            detail: lastErrText.slice(0, 300),
+            message:
+              "Сервер ИИ временно перегружен (код " +
+              lastStatus +
+              "). Я попробовал резервные модели, но ответа пока нет — повторите запрос через пару секунд.",
           }),
           { status: 502, headers: corsHeaders }
         );
@@ -216,7 +300,7 @@ Deno.serve(async (req: Request) => {
           JSON.stringify({
             status: "answer",
             message: gText || "ИИ вернул пустой ответ. Попробуйте переформулировать запрос.",
-            source: "gemini",
+            source: usedModel,
           }),
           { status: 200, headers: corsHeaders }
         );
@@ -229,7 +313,7 @@ Deno.serve(async (req: Request) => {
             status: "ready",
             summary: String(parsed.summary || parsed.message || "Подготовлены записи для добавления:").trim(),
             actions: parsed.actions,
-            source: "gemini",
+            source: usedModel,
           }),
           { status: 200, headers: corsHeaders }
         );
@@ -244,7 +328,7 @@ Deno.serve(async (req: Request) => {
             status: "clarify",
             message: String(parsed.message || "Уточните, пожалуйста, детали для заполнения.").trim(),
             options: opts,
-            source: "gemini",
+            source: usedModel,
           }),
           { status: 200, headers: corsHeaders }
         );
@@ -254,7 +338,7 @@ Deno.serve(async (req: Request) => {
         JSON.stringify({
           status: "answer",
           message: String(parsed.message || parsed.summary || gText || "Готово.").trim(),
-          source: "gemini",
+          source: usedModel,
         }),
         { status: 200, headers: corsHeaders }
       );

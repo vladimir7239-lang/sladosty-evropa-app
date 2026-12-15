@@ -4528,58 +4528,84 @@
           defaultExecutor: g.defaultExecutor || ""
         };
       });
-      var byDate = {};
+      var numMap = buildOrderNumberMap();
+      var byDeliveryDate = {};
+      var byCreatedDate = {};
       var byStatus = {};
       var totalOrders = orders.length;
       var totalQty = 0;
       var totalSum = 0;
-      var compact = [];
+      var ordersRows = [];
+
+      function cleanPipe(val, maxLen) {
+        var s = String(val === undefined || val === null ? "" : val).replace(/[|\r\n]+/g, " ").trim();
+        return maxLen && s.length > maxLen ? s.slice(0, maxLen) : s;
+      }
 
       var sorted = orders.slice().sort(function (a, b) {
-        return String(a.deliveryDate || "9999-99-99").localeCompare(String(b.deliveryDate || "9999-99-99"));
+        return (Number(numMap[a.id]) || 0) - (Number(numMap[b.id]) || 0);
       });
 
       for (var i = 0; i < sorted.length; i++) {
         var o = sorted[i];
-        var q = Number(o.qty) || 0;
-        var s = Number(o.total) || 0;
+        var ordNum = numMap[o.id] || (i + 1);
+        var q = getOrderTotalQty(o);
+        var s = parseIntSafe(o.total);
+        var st = normalizeStatus(o.status);
+        var isCancelled = st === "Отменён";
         totalQty += q;
         totalSum += s;
-        var st = o.status || "Принят";
         byStatus[st] = (byStatus[st] || 0) + 1;
 
         var dKey = o.deliveryDate || "без даты";
-        if (!byDate[dKey]) byDate[dKey] = { orders: 0, qty: 0, sum: 0, gifts: {} };
-        byDate[dKey].orders += 1;
-        byDate[dKey].qty += q;
-        byDate[dKey].sum += s;
-        var oItems = Array.isArray(o.items) && o.items.length
-          ? o.items
-          : [{ giftName: o.giftName || "Подарок", qty: q, price: Number(o.price) || 0 }];
+        if (!byDeliveryDate[dKey]) byDeliveryDate[dKey] = { orders: 0, qty: 0, sum: 0, gifts: {} };
+        if (!isCancelled) {
+          byDeliveryDate[dKey].orders += 1;
+          byDeliveryDate[dKey].qty += q;
+          byDeliveryDate[dKey].sum += s;
+        }
+        var oItems = getOrderItems(o);
         for (var j = 0; j < oItems.length; j++) {
           var gn = oItems[j].giftName || "Подарок";
-          var gq = Number(oItems[j].qty) || 0;
-          if (!byDate[dKey].gifts[gn]) byDate[dKey].gifts[gn] = { total: 0, notReady: 0 };
-          byDate[dKey].gifts[gn].total += gq;
-          if (st !== "Готов" && st !== "Выдан" && st !== "Отменён") {
-            byDate[dKey].gifts[gn].notReady += gq;
+          var gq = parseIntSafe(oItems[j].qty) || 1;
+          if (!isCancelled) {
+            if (!byDeliveryDate[dKey].gifts[gn]) byDeliveryDate[dKey].gifts[gn] = { total: 0, notReady: 0 };
+            byDeliveryDate[dKey].gifts[gn].total += gq;
+            if (st !== "Собран" && st !== "Готов" && st !== "Выдан") {
+              byDeliveryDate[dKey].gifts[gn].notReady += gq;
+            }
           }
         }
 
-        if (compact.length < 140) {
-          compact.push({
-            deliveryDate: o.deliveryDate || "",
-            phone: o.phone || "",
-            gift: o.giftName || "",
-            qty: q,
-            price: Number(o.price) || 0,
-            total: s,
-            status: st,
-            warehouse: o.warehouse || "",
-            executor: o.orderType || "",
-            comment: String(o.comment || "").slice(0, 60)
-          });
+        var cKey = getOrderCreatedIso(o) || "без даты";
+        if (!byCreatedDate[cKey]) {
+          byCreatedDate[cKey] = { orders: 0, qty: 0, sum: 0, cancelled: 0 };
         }
+        if (isCancelled) {
+          byCreatedDate[cKey].cancelled += 1;
+        } else {
+          byCreatedDate[cKey].orders += 1;
+          byCreatedDate[cKey].qty += q;
+          byCreatedDate[cKey].sum += s;
+        }
+
+        var giftSummary = oItems.length > 1
+          ? oItems.map(function (it) { return cleanPipe(it.giftName, 24) + "×" + (parseIntSafe(it.qty) || 1); }).join("+")
+          : cleanPipe(o.giftName || (oItems[0] && oItems[0].giftName) || "", 36);
+
+        ordersRows.push(
+          ordNum + "|" +
+          (cKey === "без даты" ? "" : cKey) + "|" +
+          (o.deliveryDate || "") + "|" +
+          cleanPipe(o.phone, 20) + "|" +
+          giftSummary + "|" +
+          q + "|" +
+          s + "|" +
+          cleanPipe(st, 16) + "|" +
+          cleanPipe(o.warehouse, 20) + "|" +
+          cleanPipe(o.orderType, 20) + "|" +
+          cleanPipe(o.comment, 40)
+        );
       }
 
       return {
@@ -4588,8 +4614,10 @@
         executors: (catalog.types || []).slice(),
         statuses: STATUS_LIST.slice(),
         totals: { orders: totalOrders, qty: totalQty, sum: totalSum, byStatus: byStatus },
-        byDeliveryDate: byDate,
-        orders: compact
+        byCreatedDate: byCreatedDate,
+        byDeliveryDate: byDeliveryDate,
+        ordersRowsFormat: "№|createdDate|deliveryDate|phone|giftName|qty|total|status|warehouse|executor|comment",
+        ordersRows: ordersRows
       };
     },
     checkDuplicatePhone: function (phoneStr) {

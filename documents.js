@@ -2173,6 +2173,7 @@
       var paidSum = 0;
       var allSum = 0;
       var esfPendingCount = 0;
+      var withoutWaybillCount = 0;
       var list = [];
 
       for (var i = 0; i < docs.length; i++) {
@@ -2186,6 +2187,7 @@
         }
         var curEsf = d.esfStatus || "Не выставлена";
         if (curEsf !== "Выставлена") esfPendingCount++;
+        if (!d.waybillDate) withoutWaybillCount++;
 
         var esfDays = null;
         if (d.waybillDate && curEsf !== "Выставлена" && typeof getDocEsfDaysLeft === "function") {
@@ -2193,20 +2195,24 @@
           if (dl < 9000) esfDays = dl;
         }
 
+        var proxyStr = typeof formatProxyText === "function" ? formatProxyText(d) : "";
+        var itemsShort = (d.items || []).slice(0, 6).map(function (it) {
+          return String(it.name || "").slice(0, 36) + "×" + parseNum(it.qty);
+        }).join("; ");
+
         list.push({
-          docNumber: d.docNumber,
+          num: d.docNumber,
           invoiceDate: d.invoiceDate || "",
           waybillDate: d.waybillDate || "",
-          buyerName: d.buyerName || "",
-          buyerBin: d.buyerBin || "",
-          totalSum: Math.round(s),
+          company: d.buyerName || "",
+          bin: d.buyerBin || "",
+          sum: Math.round(s),
           status: d.status || "Счёт выставлен",
           esfStatus: curEsf,
           esfDaysLeft: esfDays,
-          comment: String(d.comment || "").slice(0, 60),
-          items: (d.items || []).slice(0, 8).map(function (it) {
-            return { name: it.name || "", qty: parseNum(it.qty), price: parseNum(it.price) };
-          })
+          powerOfAttorney: proxyStr,
+          items: itemsShort,
+          comment: String(d.comment || "").slice(0, 40)
         });
       }
 
@@ -2216,9 +2222,10 @@
           pendingSum: Math.round(pendingSum),
           paidSum: Math.round(paidSum),
           allSum: Math.round(allSum),
-          esfPendingCount: esfPendingCount
+          esfPendingCount: esfPendingCount,
+          withoutWaybillCount: withoutWaybillCount
         },
-        documents: list.slice(0, 100)
+        documents: list
       };
     },
     checkDuplicateBin: function (binStr) {
@@ -2239,6 +2246,67 @@
         }
       }
       return matches;
+    },
+    updateDocument: function (match, patch) {
+      if (!match || !patch) return null;
+      var target = null;
+      var numTarget = Number(match.docNumber || match.num || 0);
+      var binTarget = String(match.buyerBin || match.bin || "").replace(/\D+/g, "");
+      var nameTarget = String(match.buyerName || match.company || "").trim().toLowerCase();
+
+      if (numTarget > 0) {
+        for (var i = 0; i < docs.length; i++) {
+          if (Number(docs[i].docNumber) === numTarget) {
+            target = docs[i];
+            break;
+          }
+        }
+      }
+      if (!target && binTarget.length >= 6) {
+        for (var j = docs.length - 1; j >= 0; j--) {
+          if (String(docs[j].buyerBin || "").replace(/\D+/g, "") === binTarget) {
+            target = docs[j];
+            break;
+          }
+        }
+      }
+      if (!target && nameTarget) {
+        for (var k = docs.length - 1; k >= 0; k--) {
+          var dn = String(docs[k].buyerName || "").toLowerCase();
+          if (dn && (dn === nameTarget || dn.indexOf(nameTarget) !== -1 || nameTarget.indexOf(dn) !== -1)) {
+            target = docs[k];
+            break;
+          }
+        }
+      }
+      if (!target) return null;
+
+      if (patch.proxyNumber !== undefined && String(patch.proxyNumber).trim() !== "") {
+        target.proxyNumber = String(patch.proxyNumber).trim();
+      }
+      if (patch.proxyDate !== undefined && String(patch.proxyDate).trim() !== "") {
+        target.proxyDate = String(patch.proxyDate).trim();
+      }
+      var holderVal = patch.proxyHolder !== undefined ? patch.proxyHolder : patch.proxyIssued;
+      if (holderVal !== undefined && String(holderVal).trim() !== "") {
+        target.proxyIssued = String(holderVal).trim();
+      }
+      if (patch.waybillDate !== undefined && String(patch.waybillDate).trim() !== "") {
+        target.waybillDate = String(patch.waybillDate).trim();
+      }
+      if (patch.status !== undefined && String(patch.status).trim() !== "") {
+        target.status = String(patch.status).trim();
+      }
+      if (patch.esfStatus !== undefined && String(patch.esfStatus).trim() !== "") {
+        target.esfStatus = String(patch.esfStatus).trim();
+      }
+      if (patch.comment !== undefined && String(patch.comment).trim() !== "") {
+        target.comment = String(patch.comment).trim();
+      }
+
+      saveDocs();
+      renderDocsTable();
+      return target;
     },
     addDocumentCompanies: function (items) {
       if (!Array.isArray(items) || !items.length) return [];

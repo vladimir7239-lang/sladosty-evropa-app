@@ -83,17 +83,17 @@
     var todayIso = toIsoDate(new Date());
     var ctx = { today: todayIso };
     try {
-      if (b.journal && b.journal.getContext) ctx.journal = b.journal.getContext();
-    } catch (e1) {}
+      if (b.documents && b.documents.getContext) ctx.documents = b.documents.getContext();
+    } catch (e4) {}
     try {
       if (b.orders && b.orders.getContext) ctx.orders = b.orders.getContext();
     } catch (e2) {}
     try {
+      if (b.journal && b.journal.getContext) ctx.journal = b.journal.getContext();
+    } catch (e1) {}
+    try {
       if (b.warehouse && b.warehouse.getContext) ctx.warehouse = b.warehouse.getContext();
     } catch (e3) {}
-    try {
-      if (b.documents && b.documents.getContext) ctx.documents = b.documents.getContext();
-    } catch (e4) {}
     return ctx;
   };
 
@@ -200,6 +200,28 @@
       } else if (act.type === "add_document_company" && b.documents && b.documents.addDocumentCompanies) {
         var addedDocs = b.documents.addDocumentCompanies(items);
         results.push("Документы: добавлено — " + addedDocs.length);
+      } else if (act.type === "update_document" && b.documents && b.documents.updateDocument) {
+        var updCount = 0;
+        var updNums = [];
+        for (var u = 0; u < items.length; u++) {
+          var uItem = items[u] || {};
+          var matchObj = {
+            docNumber: uItem.docNumber || uItem.num,
+            buyerBin: uItem.buyerBin || uItem.bin,
+            buyerName: uItem.buyerName || uItem.company
+          };
+          var patchObj = uItem.patch && typeof uItem.patch === "object" ? uItem.patch : uItem;
+          var updatedDoc = b.documents.updateDocument(matchObj, patchObj);
+          if (updatedDoc) {
+            updCount++;
+            updNums.push("№" + updatedDoc.docNumber);
+          }
+        }
+        results.push(
+          updCount
+            ? "Документы: обновлено " + updCount + " (" + updNums.join(", ") + ")"
+            : "Документы: подходящий документ для обновления не найден"
+        );
       } else if (act.type === "add_shift" && b.journal && b.journal.addShift) {
         var shCount = 0;
         for (var s = 0; s < items.length; s++) {
@@ -386,7 +408,8 @@
       var title = "Операции";
       if (act.type === "add_orders") title = "Заказы (" + items.length + ")";
       else if (act.type === "add_warehouse_entries") title = "Склад (" + items.length + ")";
-      else if (act.type === "add_document_company") title = "Документы (" + items.length + ")";
+      else if (act.type === "add_document_company") title = "Документы — добавить (" + items.length + ")";
+      else if (act.type === "update_document") title = "Документы — обновить существующий (" + items.length + ")";
       else if (act.type === "add_shift") title = "Журнал смен (" + items.length + ")";
 
       html += '<div class="ai-plan-group"><div class="ai-plan-group-title">' + escapeHtml(title) + "</div><ul class=\"ai-plan-list\">";
@@ -420,6 +443,26 @@
           line = "<strong>" + escapeHtml(it.buyerName || "Компания") + "</strong>" +
             (it.buyerBin ? " · БИН " + escapeHtml(it.buyerBin) : "") +
             " · " + dIts.length + " поз. · " + formatMoney(dSum);
+        } else if (act.type === "update_document") {
+          var pObj = it.patch && typeof it.patch === "object" ? it.patch : it;
+          var changes = [];
+          if (pObj.proxyNumber || pObj.proxyDate || pObj.proxyHolder || pObj.proxyIssued) {
+            var pTxt = "Доверенность";
+            if (pObj.proxyNumber) pTxt += " №" + pObj.proxyNumber;
+            if (pObj.proxyDate) pTxt += " от " + pObj.proxyDate;
+            if (pObj.proxyHolder || pObj.proxyIssued) pTxt += " (" + (pObj.proxyHolder || pObj.proxyIssued) + ")";
+            changes.push(pTxt);
+          }
+          if (pObj.waybillDate) changes.push("Накладная от " + pObj.waybillDate);
+          if (pObj.status) changes.push("Статус: " + pObj.status);
+          if (pObj.esfStatus) changes.push("ЭСФ: " + pObj.esfStatus);
+          if (pObj.comment) changes.push("Прим.: " + pObj.comment);
+          line =
+            "Обновить документ " +
+            (it.docNumber || it.num ? "<strong>№ " + escapeHtml(it.docNumber || it.num) + "</strong> " : "") +
+            "<strong>" + escapeHtml(it.buyerName || it.company || "") + "</strong>" +
+            (it.buyerBin || it.bin ? " (БИН " + escapeHtml(it.buyerBin || it.bin) + ")" : "") +
+            (changes.length ? " → " + escapeHtml(changes.join(" · ")) : "");
         } else if (act.type === "add_shift") {
           var staffStr = Array.isArray(it.staff) ? it.staff.join(" + ") : (it.cashier || "");
           line = "Смена <strong>" + escapeHtml(it.date || "") + "</strong>" +

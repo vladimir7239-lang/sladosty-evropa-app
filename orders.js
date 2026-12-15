@@ -2861,7 +2861,56 @@
       html += '<option value="' + escapeHtml(names[n]) + '">' + escapeHtml(names[n]) + "</option>";
     }
     giftsChartFilterSelect.innerHTML = html;
-    giftsChartFilterSelect.value = names.indexOf(cur) !== -1 ? cur : "ALL";
+    if (window.KASSA_MULTISELECT) {
+      window.KASSA_MULTISELECT.enhance(giftsChartFilterSelect, { allLabel: "Все подарки" });
+      if (cur && cur !== "ALL" && names.indexOf(cur) !== -1) {
+        window.KASSA_MULTISELECT.setValues(giftsChartFilterSelect, [cur], true);
+      } else {
+        window.KASSA_MULTISELECT.reset(giftsChartFilterSelect, true);
+      }
+    } else {
+      giftsChartFilterSelect.value = names.indexOf(cur) !== -1 ? cur : "ALL";
+    }
+  }
+
+  function getSelectedChartGifts() {
+    if (!giftsChartFilterSelect) return [];
+    if (window.KASSA_MULTISELECT) {
+      return window.KASSA_MULTISELECT.getValues(giftsChartFilterSelect);
+    }
+    var v = giftsChartFilterSelect.value || "ALL";
+    return v && v.toUpperCase() !== "ALL" ? [v] : [];
+  }
+
+  function computeChartStockInfo(selectedGifts, monthGiftNames) {
+    var stockMap = catalog.stock || {};
+    var checkNames = [];
+    if (selectedGifts.length > 0) {
+      checkNames = selectedGifts.slice();
+    } else {
+      for (var i = 0; i < catalog.gifts.length; i++) {
+        if (checkNames.indexOf(catalog.gifts[i].name) === -1) checkNames.push(catalog.gifts[i].name);
+      }
+      for (var j = 0; j < monthGiftNames.length; j++) {
+        if (checkNames.indexOf(monthGiftNames[j]) === -1) checkNames.push(monthGiftNames[j]);
+      }
+      for (var sk in stockMap) {
+        if (Object.prototype.hasOwnProperty.call(stockMap, sk) && checkNames.indexOf(sk) === -1) {
+          checkNames.push(sk);
+        }
+      }
+    }
+
+    var hasAnyStock = false;
+    var totalStock = 0;
+    for (var k = 0; k < checkNames.length; k++) {
+      var g = checkNames[k];
+      if (stockMap[g] !== undefined && stockMap[g] !== "") {
+        hasAnyStock = true;
+        totalStock += Math.max(0, parseIntSafe(stockMap[g]));
+      }
+    }
+    return { hasAnyStock: hasAnyStock, totalStock: totalStock };
   }
 
   function drawGiftsChart() {
@@ -2870,16 +2919,32 @@
     if (!ctx) return;
 
     var W = 1100;
-    var H = 560;
+    var H = 600;
     giftsChartCanvas.width = W;
     giftsChartCanvas.height = H;
 
-    var filterGift = giftsChartFilterSelect ? (giftsChartFilterSelect.value || "ALL") : "ALL";
+    var selectedGifts = getSelectedChartGifts();
     var monthStr = chartMonth + 1 < 10 ? "0" + (chartMonth + 1) : String(chartMonth + 1);
     var monthPrefix = chartYear + "-" + monthStr + "-";
     if (giftsChartMonthLabel) {
       giftsChartMonthLabel.textContent = MONTH_NAMES_RU[chartMonth] + " " + chartYear;
     }
+
+    var allGiftNamesInMonth = [];
+    for (var a = 0; a < orders.length; a++) {
+      var ao = orders[a];
+      var ast = normalizeStatus(ao.status);
+      if (ast === "Отменён" || !ao.deliveryDate || ao.deliveryDate.indexOf(monthPrefix) !== 0) continue;
+      var aIts = getOrderItems(ao);
+      for (var aj = 0; aj < aIts.length; aj++) {
+        var agn = aIts[aj].giftName || "Подарок";
+        if (selectedGifts.length > 0 && selectedGifts.indexOf(agn) === -1) continue;
+        if (allGiftNamesInMonth.indexOf(agn) === -1) allGiftNamesInMonth.push(agn);
+      }
+    }
+
+    var stockInfo = computeChartStockInfo(selectedGifts, allGiftNamesInMonth);
+    var stockMode = stockInfo.hasAnyStock;
 
     var dayMap = {};
     var giftOrder = [];
@@ -2890,10 +2955,12 @@
       var o = orders[i];
       var st = normalizeStatus(o.status);
       if (st === "Отменён" || !o.deliveryDate || o.deliveryDate.indexOf(monthPrefix) !== 0) continue;
+      // В режиме покрытия остатком «В наличии» учитываем только ещё НЕ выданные заказы
+      if (stockMode && st === "Выдан") continue;
       var its = getOrderItems(o);
       for (var j = 0; j < its.length; j++) {
         var gn = its[j].giftName || "Подарок";
-        if (filterGift !== "ALL" && gn !== filterGift) continue;
+        if (selectedGifts.length > 0 && selectedGifts.indexOf(gn) === -1) continue;
         var q = parseIntSafe(its[j].qty) || 1;
         if (!dayMap[o.deliveryDate]) dayMap[o.deliveryDate] = { total: 0, notReady: 0, byGift: {} };
         dayMap[o.deliveryDate].total += q;
@@ -2919,31 +2986,93 @@
 
     // Заголовок
     ctx.fillStyle = "#1b5e20";
-    ctx.font = "bold 24px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+    ctx.font = "bold 23px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
     ctx.textAlign = "left";
-    ctx.fillText("Sladosty Evropa — Подарки по дням (" + MONTH_NAMES_RU[chartMonth] + " " + chartYear + ")", 32, 46);
+    ctx.fillText("Sladosty Evropa — Подарки по дням (" + MONTH_NAMES_RU[chartMonth] + " " + chartYear + ")", 32, 42);
 
-    ctx.fillStyle = "#685449";
-    ctx.font = "600 15px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
-    var subText =
-      (filterGift === "ALL" ? "Все виды подарков" : "Вид: " + filterGift) +
-      "   ·   Всего: " + formatPlainNumber(totalMonthQty) + " шт." +
-      "   ·   Не готово: " + formatPlainNumber(totalMonthNotReady) + " шт.";
-    ctx.fillText(subText, 32, 72);
+    var filterLabel = selectedGifts.length === 0
+      ? "Все виды подарков"
+      : (selectedGifts.length <= 3 ? "Подарки: " + selectedGifts.join(", ") : "Выбрано подарков: " + selectedGifts.length);
+
+    if (stockMode) {
+      var totalDeficit = Math.max(0, totalMonthQty - stockInfo.totalStock);
+      var totalFree = Math.max(0, stockInfo.totalStock - totalMonthQty);
+      ctx.fillStyle = "#685449";
+      ctx.font = "600 14px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+      ctx.fillText(filterLabel + "   (только не выданные заказы)", 32, 66);
+
+      // Сводная плашка остатка прямо внутри Canvas (попадает и в WhatsApp PNG)
+      var pillY = 76;
+      ctx.fillStyle = totalDeficit > 0 ? "#fef2f2" : "#f0fdf4";
+      ctx.strokeStyle = totalDeficit > 0 ? "#fca5a5" : "#86efac";
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(32, pillY, W - 64, 30);
+      ctx.strokeRect(32, pillY, W - 64, 30);
+
+      ctx.font = "bold 14px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+      ctx.fillStyle = "#15803d";
+      var p1 = "В наличии: " + formatPlainNumber(stockInfo.totalStock) + " шт.";
+      ctx.fillText(p1, 44, pillY + 20);
+      var xPos = 44 + ctx.measureText(p1).width + 24;
+
+      ctx.fillStyle = "#2d1e17";
+      var p2 = "·   К выдаче: " + formatPlainNumber(totalMonthQty) + " шт.";
+      ctx.fillText(p2, xPos, pillY + 20);
+      xPos += ctx.measureText(p2).width + 24;
+
+      if (totalDeficit > 0) {
+        ctx.fillStyle = "#dc2626";
+        ctx.fillText("·   Не хватает: " + formatPlainNumber(totalDeficit) + " шт.", xPos, pillY + 20);
+      } else {
+        ctx.fillStyle = "#15803d";
+        ctx.fillText("·   Хватает с запасом: +" + formatPlainNumber(totalFree) + " шт.", xPos, pillY + 20);
+      }
+    } else {
+      ctx.fillStyle = "#685449";
+      ctx.font = "600 15px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+      var subText =
+        filterLabel +
+        "   ·   Всего: " + formatPlainNumber(totalMonthQty) + " шт." +
+        "   ·   Не готово: " + formatPlainNumber(totalMonthNotReady) + " шт.";
+      ctx.fillText(subText, 32, 70);
+    }
 
     var days = Object.keys(dayMap).sort();
     if (!days.length) {
       ctx.fillStyle = "#9a877c";
       ctx.font = "600 19px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("Нет выдач подарков в этом месяце по выбранному фильтру", W / 2, H / 2);
+      ctx.fillText(
+        stockMode
+          ? "Нет не выданных заказов в этом месяце по выбранным подаркам"
+          : "Нет выдач подарков в этом месяце по выбранному фильтру",
+        W / 2,
+        H / 2
+      );
       return;
+    }
+
+    // Хронологическое распределение остатка по дням
+    var remStock = stockInfo.totalStock;
+    var cumDeficit = 0;
+    if (stockMode) {
+      for (var sc = 0; sc < days.length; sc++) {
+        var dInfo = dayMap[days[sc]];
+        var need = dInfo.total;
+        var covered = Math.min(need, remStock);
+        var shortage = Math.max(0, need - covered);
+        remStock = Math.max(0, remStock - covered);
+        cumDeficit += shortage;
+        dInfo.covered = covered;
+        dInfo.shortage = shortage;
+        dInfo.cumDeficit = cumDeficit;
+      }
     }
 
     var padL = 62;
     var padR = 30;
-    var padT = 104;
-    var padB = 110;
+    var padT = stockMode ? 148 : 108;
+    var padB = 104;
     var plotW = W - padL - padR;
     var plotH = H - padT - padB;
 
@@ -2982,58 +3111,135 @@
       var x = cx - barW / 2;
       var curY = padT + plotH;
 
-      for (var gi = 0; gi < giftOrder.length; gi++) {
-        var gKey = giftOrder[gi];
-        var segVal = info.byGift[gKey] || 0;
-        if (!segVal) continue;
-        var segH = (segVal / yMax) * plotH;
-        curY -= segH;
-        ctx.fillStyle = getChartGiftColor(gKey, gi);
-        ctx.fillRect(x, curY, barW, segH);
-        ctx.strokeStyle = "rgba(45, 30, 23, 0.22)";
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x, curY, barW, segH);
-      }
+      if (stockMode) {
+        if (info.covered > 0) {
+          var covH = (info.covered / yMax) * plotH;
+          curY -= covH;
+          ctx.fillStyle = "#22c55e";
+          ctx.fillRect(x, curY, barW, covH);
+          ctx.strokeStyle = "#15803d";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x, curY, barW, covH);
+        }
+        if (info.shortage > 0) {
+          var shH = (info.shortage / yMax) * plotH;
+          curY -= shH;
+          ctx.fillStyle = "#ef4444";
+          ctx.fillRect(x, curY, barW, shH);
+          ctx.strokeStyle = "#b91c1c";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x, curY, barW, shH);
+        }
 
-      // Число над столбиком
-      ctx.fillStyle = "#2d1e17";
-      ctx.font = "bold 13px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(String(info.total), cx, curY - 7);
+        // Подписи над столбиком (без наложения)
+        ctx.textAlign = "center";
+        if (info.shortage === 0) {
+          ctx.fillStyle = "#15803d";
+          ctx.font = "bold 13px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+          ctx.fillText(String(info.total), cx, curY - 7);
+        } else {
+          var isPartial = info.covered > 0;
+          var mainLine = isPartial ? (info.total + " (-" + info.shortage + ")") : String(info.total);
+          var subLine = info.cumDeficit > info.shortage
+            ? ("всего -" + info.cumDeficit)
+            : ("-" + info.shortage);
+
+          ctx.font = "bold 12px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+          var mainFits = ctx.measureText(mainLine).width <= slotW - 4;
+          if (!mainFits) {
+            mainLine = String(info.total);
+            subLine = "-" + info.cumDeficit;
+          }
+          ctx.font = "bold 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+          if (ctx.measureText(subLine).width > slotW - 4) {
+            subLine = "Σ-" + info.cumDeficit;
+          }
+
+          // Нижняя строка (количество за день)
+          ctx.fillStyle = "#2d1e17";
+          ctx.font = "bold 12px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+          ctx.fillText(mainLine, cx, curY - 6);
+
+          // Верхняя строка (нехватка / нарастающий дефицит)
+          if (!isPartial || info.cumDeficit > info.shortage || !mainFits) {
+            ctx.fillStyle = "#dc2626";
+            ctx.font = "bold 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+            ctx.fillText(subLine, cx, curY - 21);
+          }
+        }
+      } else {
+        for (var gi = 0; gi < giftOrder.length; gi++) {
+          var gKey = giftOrder[gi];
+          var segVal = info.byGift[gKey] || 0;
+          if (!segVal) continue;
+          var segH = (segVal / yMax) * plotH;
+          curY -= segH;
+          ctx.fillStyle = getChartGiftColor(gKey, gi);
+          ctx.fillRect(x, curY, barW, segH);
+          ctx.strokeStyle = "rgba(45, 30, 23, 0.22)";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x, curY, barW, segH);
+        }
+
+        // Число над столбиком
+        ctx.fillStyle = "#2d1e17";
+        ctx.font = "bold 13px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(String(info.total), cx, curY - 7);
+      }
 
       // Подпись даты под осью X (ДД.ММ)
       var dp = iso.split("-");
       var lbl = dp[2] + "." + dp[1];
       ctx.fillStyle = "#4b3b32";
       ctx.font = "700 12px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
+      ctx.textAlign = "center";
       ctx.fillText(lbl, cx, padT + plotH + 20);
 
-      if (info.notReady > 0) {
+      if (!stockMode && info.notReady > 0) {
         ctx.fillStyle = "#c2410c";
         ctx.font = "600 11px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
         ctx.fillText("(" + info.notReady + ")", cx, padT + plotH + 35);
       }
     }
 
-    // Легенда видов подарков внизу
+    // Легенда внизу
     var lx = 32;
-    var ly = H - 46;
+    var ly = H - 38;
     ctx.textAlign = "left";
     ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif";
-    for (var li = 0; li < giftOrder.length; li++) {
-      var lName = giftOrder[li];
-      var tw = ctx.measureText(lName).width + 28;
-      if (lx + tw > W - 32) {
-        lx = 32;
-        ly += 22;
-      }
-      ctx.fillStyle = getChartGiftColor(lName, li);
+    if (stockMode) {
+      ctx.fillStyle = "#22c55e";
       ctx.fillRect(lx, ly - 11, 14, 14);
-      ctx.strokeStyle = "rgba(45, 30, 23, 0.3)";
+      ctx.strokeStyle = "#15803d";
       ctx.strokeRect(lx, ly - 11, 14, 14);
-      ctx.fillStyle = "#2d1e17";
-      ctx.fillText(lName, lx + 20, ly);
-      lx += tw + 12;
+      ctx.fillStyle = "#15803d";
+      var lg1 = "Хватает (покрыто остатком «В наличии»)";
+      ctx.fillText(lg1, lx + 20, ly);
+
+      lx += ctx.measureText(lg1).width + 44;
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(lx, ly - 11, 14, 14);
+      ctx.strokeStyle = "#b91c1c";
+      ctx.strokeRect(lx, ly - 11, 14, 14);
+      ctx.fillStyle = "#dc2626";
+      ctx.fillText("Дефицит (красным над столбцом — нарастающая нехватка к дате)", lx + 20, ly);
+    } else {
+      for (var li = 0; li < giftOrder.length; li++) {
+        var lName = giftOrder[li];
+        var tw = ctx.measureText(lName).width + 28;
+        if (lx + tw > W - 32) {
+          lx = 32;
+          ly += 22;
+        }
+        ctx.fillStyle = getChartGiftColor(lName, li);
+        ctx.fillRect(lx, ly - 11, 14, 14);
+        ctx.strokeStyle = "rgba(45, 30, 23, 0.3)";
+        ctx.strokeRect(lx, ly - 11, 14, 14);
+        ctx.fillStyle = "#2d1e17";
+        ctx.fillText(lName, lx + 20, ly);
+        lx += tw + 12;
+      }
     }
   }
 

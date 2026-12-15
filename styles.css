@@ -5088,7 +5088,7 @@ body.view-mobile .list-add-row > button {
 
 .ms-menu {
   position: fixed;
-  z-index: 120;
+  z-index: 260;
   background: #ffffff;
   border: 1px solid #d5cab9;
   border-radius: 12px;

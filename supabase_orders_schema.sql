@@ -46,3 +46,6 @@ create policy "Allow all on gift_catalog"
   for all
   using (true)
   with check (true);
+
+
+-- Trigger GitHub Pages re-deploy

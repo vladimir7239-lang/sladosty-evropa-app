@@ -129,6 +129,35 @@
   var orderWarehouseSelect = document.getElementById("orderWarehouseSelect");
   var orderCommentInput = document.getElementById("orderCommentInput");
   var orderStatusSelect = document.getElementById("orderStatusSelect");
+  var orderBoxesSelect = document.getElementById("orderBoxesSelect");
+  var orderBoxesInput = document.getElementById("orderBoxesInput");
+  var orderPhotoCameraInput = document.getElementById("orderPhotoCameraInput");
+  var orderPhotoGalleryInput = document.getElementById("orderPhotoGalleryInput");
+  var orderPhotoPreviewWrap = document.getElementById("orderPhotoPreviewWrap");
+  var orderPhotoPreviewImg = document.getElementById("orderPhotoPreviewImg");
+  var orderPhotoClearBtn = document.getElementById("orderPhotoClearBtn");
+  var orderPhotoStatusText = document.getElementById("orderPhotoStatusText");
+  var ordersPdfWithPhotosToggle = document.getElementById("ordersPdfWithPhotosToggle");
+  var orderRowPhotoModal = document.getElementById("orderRowPhotoModal");
+  var orderRowPhotoModalTitle = document.getElementById("orderRowPhotoModalTitle");
+  var orderRowPhotoCloseBtn = document.getElementById("orderRowPhotoCloseBtn");
+  var orderRowPhotoCameraInput = document.getElementById("orderRowPhotoCameraInput");
+  var orderRowPhotoGalleryInput = document.getElementById("orderRowPhotoGalleryInput");
+  var orderRowPhotoViewBtn = document.getElementById("orderRowPhotoViewBtn");
+  var orderRowPhotoDeleteBtn = document.getElementById("orderRowPhotoDeleteBtn");
+  var orderPhotoLightbox = document.getElementById("orderPhotoLightbox");
+  var orderPhotoLightboxCaption = document.getElementById("orderPhotoLightboxCaption");
+  var orderPhotoLightboxImg = document.getElementById("orderPhotoLightboxImg");
+  var orderPhotoLightboxCloseBtn = document.getElementById("orderPhotoLightboxCloseBtn");
+
+  var orderFormPhotoUrl = "";
+  var orderFormPhotoUploading = false;
+  var orderFormPhotoUploadPromise = null;
+  var orderFormLastPhotoBlob = null;
+  var orderFormPhotoCleared = false;
+  var orderFormSubmitting = false;
+  var activeRowPhotoOrderId = null;
+
   var orderTotalValue = document.getElementById("orderTotalValue");
   var orderCancelEditBtn = document.getElementById("orderCancelEditBtn");
   var orderResetBtn = document.getElementById("orderResetBtn");
@@ -715,6 +744,8 @@
       qty: totalQty || 1,
       price: parseIntSafe(firstItem.price),
       total: parseIntSafe(o.total),
+      boxes: Math.max(0, parseIntSafe(o.boxes)),
+      photo_url: String(o.photoUrl || "").trim(),
       delivery_date: o.deliveryDate || "",
       warehouse: o.warehouse || "",
       status: normalizeStatus(o.status || "Принят"),
@@ -753,6 +784,8 @@
       qty: parseIntSafe(r.qty) || 1,
       price: parseIntSafe(r.price),
       total: parseIntSafe(r.total),
+      boxes: Math.max(0, parseIntSafe(r.boxes)),
+      photoUrl: String(r.photo_url || r.photoUrl || "").trim(),
       deliveryDate: r.delivery_date || "",
       warehouse: r.warehouse || "",
       status: normalizeStatus(r.status || "Принят"),
@@ -1443,11 +1476,379 @@
     });
   }
 
+  // ==================== КОРОБКИ И ФОТО ЗАКАЗА (СЖАТИЕ + SUPABASE STORAGE) ====================
+  function populateOrderBoxesSelect() {
+    if (!orderBoxesSelect) return;
+    var html = '<option value="0">— (не указано)</option>';
+    for (var i = 1; i <= 30; i++) {
+      html += '<option value="' + i + '">' + i + " кор.</option>";
+    }
+    html += '<option value="custom">Своё...</option>';
+    orderBoxesSelect.innerHTML = html;
+  }
+
+  function setFormBoxesValue(val) {
+    var n = Math.max(0, parseIntSafe(val));
+    if (!orderBoxesSelect || !orderBoxesInput) return;
+    if (n === 0) {
+      orderBoxesSelect.value = "0";
+      orderBoxesInput.value = "";
+      orderBoxesInput.classList.add("hidden");
+    } else if (n >= 1 && n <= 30) {
+      orderBoxesSelect.value = String(n);
+      orderBoxesInput.value = String(n);
+      orderBoxesInput.classList.add("hidden");
+    } else {
+      orderBoxesSelect.value = "custom";
+      orderBoxesInput.value = String(n);
+      orderBoxesInput.classList.remove("hidden");
+    }
+  }
+
+  function getFormBoxesValue() {
+    if (!orderBoxesSelect) return 0;
+    if (orderBoxesSelect.value === "custom") {
+      return Math.max(0, parseIntSafe(orderBoxesInput ? orderBoxesInput.value : 0));
+    }
+    return Math.max(0, parseIntSafe(orderBoxesSelect.value));
+  }
+
+  if (orderBoxesSelect) {
+    populateOrderBoxesSelect();
+    orderBoxesSelect.addEventListener("change", function () {
+      if (orderBoxesSelect.value === "custom") {
+        if (orderBoxesInput) {
+          orderBoxesInput.classList.remove("hidden");
+          orderBoxesInput.focus();
+        }
+      } else {
+        if (orderBoxesInput) {
+          orderBoxesInput.value = orderBoxesSelect.value === "0" ? "" : orderBoxesSelect.value;
+          orderBoxesInput.classList.add("hidden");
+        }
+      }
+    });
+  }
+
+  function setFormOrderPhotoUI(previewSrc, statusMsg) {
+    if (orderPhotoPreviewWrap && orderPhotoPreviewImg) {
+      if (previewSrc) {
+        orderPhotoPreviewImg.src = previewSrc;
+        orderPhotoPreviewWrap.classList.remove("hidden");
+      } else {
+        orderPhotoPreviewImg.src = "";
+        orderPhotoPreviewWrap.classList.add("hidden");
+      }
+    }
+    if (orderPhotoStatusText) {
+      orderPhotoStatusText.textContent = statusMsg || "";
+    }
+  }
+
+  function compressOrderPhotoViaObjectUrl(file, maxSide) {
+    return new Promise(function (resolve, reject) {
+      var objUrl = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var w = img.naturalWidth || img.width || 1;
+          var h = img.naturalHeight || img.height || 1;
+          var scale = Math.min(1, maxSide / Math.max(w, h));
+          var cw = Math.max(1, Math.round(w * scale));
+          var ch = Math.max(1, Math.round(h * scale));
+          var canvas = document.createElement("canvas");
+          canvas.width = cw;
+          canvas.height = ch;
+          var ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, cw, ch);
+          URL.revokeObjectURL(objUrl);
+          var dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+          canvas.toBlob(function (blob) {
+            canvas.width = 0;
+            canvas.height = 0;
+            if (!blob) {
+              reject(new Error("Ошибка сжатия фото"));
+              return;
+            }
+            resolve({ blob: blob, dataUrl: dataUrl });
+          }, "image/jpeg", 0.82);
+        } catch (err) {
+          URL.revokeObjectURL(objUrl);
+          reject(err);
+        }
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(objUrl);
+        reject(new Error("Не удалось прочитать фото"));
+      };
+      img.src = objUrl;
+    });
+  }
+
+  function compressOrderPhotoFile(file) {
+    var maxSide = 1000;
+    if (typeof window.createImageBitmap === "function") {
+      return window.createImageBitmap(file, { resizeWidth: maxSide, resizeQuality: "medium" })
+        .catch(function () {
+          return window.createImageBitmap(file);
+        })
+        .then(function (bitmap) {
+          return new Promise(function (resolve, reject) {
+            try {
+              var w = bitmap.width || 1;
+              var h = bitmap.height || 1;
+              var scale = Math.min(1, maxSide / Math.max(w, h));
+              var cw = Math.max(1, Math.round(w * scale));
+              var ch = Math.max(1, Math.round(h * scale));
+              var canvas = document.createElement("canvas");
+              canvas.width = cw;
+              canvas.height = ch;
+              var ctx = canvas.getContext("2d");
+              ctx.drawImage(bitmap, 0, 0, cw, ch);
+              if (bitmap.close) bitmap.close();
+              var dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+              canvas.toBlob(function (blob) {
+                canvas.width = 0;
+                canvas.height = 0;
+                if (!blob) {
+                  reject(new Error("Ошибка сжатия фото"));
+                  return;
+                }
+                resolve({ blob: blob, dataUrl: dataUrl });
+              }, "image/jpeg", 0.82);
+            } catch (err) {
+              if (bitmap && bitmap.close) bitmap.close();
+              compressOrderPhotoViaObjectUrl(file, maxSide).then(resolve, reject);
+            }
+          });
+        })
+        .catch(function () {
+          return compressOrderPhotoViaObjectUrl(file, maxSide);
+        });
+    }
+    return compressOrderPhotoViaObjectUrl(file, maxSide);
+  }
+
+  function uploadOrderPhotoToSupabase(blob, orderIdHint) {
+    var cfg = loadCloudConfig();
+    if (!cfg.url || !cfg.key) return Promise.reject(new Error("Нет настроек облака"));
+    var getToken = window.KASSA_AUTH && window.KASSA_AUTH.ensureValidToken
+      ? window.KASSA_AUTH.ensureValidToken()
+      : Promise.resolve(cfg.key);
+
+    var safeId = String(orderIdHint || ("ord_" + Date.now())).replace(/[^a-zA-Z0-9_-]/g, "");
+    var filePath = "orders/" + safeId + "_" + Date.now() + ".jpg";
+    var uploadUrl = cfg.url.replace(/\/+$/, "") + "/storage/v1/object/product-photos/" + filePath;
+    var publicUrl = cfg.url.replace(/\/+$/, "") + "/storage/v1/object/public/product-photos/" + filePath;
+
+    return getToken.then(function (authToken) {
+      return fetch(uploadUrl, {
+        method: "POST",
+        headers: {
+          apikey: cfg.key,
+          Authorization: "Bearer " + authToken,
+          "Content-Type": "image/jpeg",
+          "x-upsert": "true"
+        },
+        body: blob
+      }).then(function (res) {
+        if (!res.ok) {
+          return res.text().then(function (t) {
+            throw new Error("Storage HTTP " + res.status + ": " + t.slice(0, 120));
+          });
+        }
+        return publicUrl;
+      });
+    });
+  }
+
+  function handleFormOrderPhotoFile(file) {
+    if (!file) return;
+    orderFormPhotoCleared = false;
+    orderFormPhotoUrl = "";
+    orderFormPhotoUploading = true;
+    setFormOrderPhotoUI("", "Сжимаю и загружаю фото...");
+
+    orderFormPhotoUploadPromise = compressOrderPhotoFile(file)
+      .then(function (res) {
+        orderFormLastPhotoBlob = res.blob;
+        setFormOrderPhotoUI(res.dataUrl, "Загружаю фото в облако...");
+        return uploadOrderPhotoToSupabase(res.blob, editingOrderId || ("ord_" + Date.now()));
+      })
+      .then(function (publicUrl) {
+        orderFormPhotoUploading = false;
+        orderFormPhotoUploadPromise = null;
+        orderFormPhotoUrl = publicUrl;
+        setFormOrderPhotoUI(publicUrl, "Фото загружено ✓");
+      })
+      .catch(function (err) {
+        orderFormPhotoUploading = false;
+        orderFormPhotoUploadPromise = null;
+        var msg = err && err.message ? err.message : "ошибка сети";
+        setFormOrderPhotoUI(orderPhotoPreviewImg ? orderPhotoPreviewImg.src : "", "Не удалось загрузить (" + msg + ")");
+      });
+  }
+
+  if (orderPhotoCameraInput) {
+    orderPhotoCameraInput.addEventListener("click", function () { orderPhotoCameraInput.value = ""; });
+    orderPhotoCameraInput.addEventListener("change", function () {
+      var f = orderPhotoCameraInput.files && orderPhotoCameraInput.files[0];
+      if (f) handleFormOrderPhotoFile(f);
+    });
+  }
+  if (orderPhotoGalleryInput) {
+    orderPhotoGalleryInput.addEventListener("click", function () { orderPhotoGalleryInput.value = ""; });
+    orderPhotoGalleryInput.addEventListener("change", function () {
+      var f = orderPhotoGalleryInput.files && orderPhotoGalleryInput.files[0];
+      if (f) handleFormOrderPhotoFile(f);
+    });
+  }
+  if (orderPhotoClearBtn) {
+    orderPhotoClearBtn.addEventListener("click", function () {
+      orderFormPhotoUrl = "";
+      orderFormLastPhotoBlob = null;
+      orderFormPhotoCleared = true;
+      orderFormPhotoUploading = false;
+      orderFormPhotoUploadPromise = null;
+      setFormOrderPhotoUI("", "");
+    });
+  }
+  if (orderPhotoPreviewImg) {
+    orderPhotoPreviewImg.addEventListener("click", function () {
+      if (orderPhotoPreviewImg.src) openOrderPhotoLightbox(orderPhotoPreviewImg.src, "Фото заказа");
+    });
+  }
+
+  function openOrderPhotoLightbox(url, caption) {
+    if (!orderPhotoLightbox || !orderPhotoLightboxImg || !url) return;
+    orderPhotoLightboxImg.src = url;
+    if (orderPhotoLightboxCaption) orderPhotoLightboxCaption.textContent = caption || "Фото заказа";
+    orderPhotoLightbox.classList.remove("hidden");
+  }
+
+  function closeOrderPhotoLightbox() {
+    if (orderPhotoLightbox) orderPhotoLightbox.classList.add("hidden");
+    if (orderPhotoLightboxImg) orderPhotoLightboxImg.src = "";
+  }
+
+  if (orderPhotoLightboxCloseBtn) orderPhotoLightboxCloseBtn.addEventListener("click", closeOrderPhotoLightbox);
+  if (orderPhotoLightbox) {
+    orderPhotoLightbox.addEventListener("click", function (e) {
+      if (e.target === orderPhotoLightbox) closeOrderPhotoLightbox();
+    });
+  }
+
+  function findOrderById(id) {
+    for (var i = 0; i < orders.length; i++) {
+      if (orders[i].id === id) return orders[i];
+    }
+    return null;
+  }
+
+  function openRowPhotoModal(orderId) {
+    var o = findOrderById(orderId);
+    if (!o || !orderRowPhotoModal) return;
+    activeRowPhotoOrderId = orderId;
+    if (orderRowPhotoModalTitle) {
+      orderRowPhotoModalTitle.textContent = "📷 Фото заказа (" + (o.phone || "без тел.") + ")";
+    }
+    var hasPhoto = !!(o.photoUrl && String(o.photoUrl).trim());
+    if (orderRowPhotoViewBtn) orderRowPhotoViewBtn.classList.toggle("hidden", !hasPhoto);
+    if (orderRowPhotoDeleteBtn) orderRowPhotoDeleteBtn.classList.toggle("hidden", !hasPhoto);
+    orderRowPhotoModal.classList.remove("hidden");
+  }
+
+  function closeRowPhotoModal() {
+    if (orderRowPhotoModal) orderRowPhotoModal.classList.add("hidden");
+  }
+
+  function uploadPhotoForRowOrder(orderId, file) {
+    if (!orderId || !file) return;
+    var o = findOrderById(orderId);
+    if (!o) return;
+    closeRowPhotoModal();
+
+    var rowBtn = ordersTableBody.querySelector('[data-ord-photo-btn="' + orderId + '"]');
+    if (rowBtn) {
+      rowBtn.disabled = true;
+      rowBtn.textContent = "⏳";
+    }
+
+    compressOrderPhotoFile(file)
+      .then(function (res) {
+        return uploadOrderPhotoToSupabase(res.blob, orderId);
+      })
+      .then(function (publicUrl) {
+        var target = findOrderById(orderId);
+        if (!target) return;
+        target.photoUrl = publicUrl;
+        saveOrders();
+        renderOrdersTable();
+        cloudFetch("gift_orders", "POST", mapOrderToCloud(target)).catch(function () {});
+        syncOrdersToGoogleSheets();
+      })
+      .catch(function (err) {
+        if (rowBtn) {
+          rowBtn.disabled = false;
+          rowBtn.textContent = "📷";
+        }
+        alert("Не удалось загрузить фото заказа: " + (err && err.message ? err.message : "ошибка сети"));
+      });
+  }
+
+  if (orderRowPhotoCloseBtn) orderRowPhotoCloseBtn.addEventListener("click", closeRowPhotoModal);
+  if (orderRowPhotoModal) {
+    orderRowPhotoModal.addEventListener("click", function (e) {
+      if (e.target === orderRowPhotoModal) closeRowPhotoModal();
+    });
+  }
+  if (orderRowPhotoCameraInput) {
+    orderRowPhotoCameraInput.addEventListener("click", function () { orderRowPhotoCameraInput.value = ""; });
+    orderRowPhotoCameraInput.addEventListener("change", function () {
+      var f = orderRowPhotoCameraInput.files && orderRowPhotoCameraInput.files[0];
+      if (f && activeRowPhotoOrderId) uploadPhotoForRowOrder(activeRowPhotoOrderId, f);
+    });
+  }
+  if (orderRowPhotoGalleryInput) {
+    orderRowPhotoGalleryInput.addEventListener("click", function () { orderRowPhotoGalleryInput.value = ""; });
+    orderRowPhotoGalleryInput.addEventListener("change", function () {
+      var f = orderRowPhotoGalleryInput.files && orderRowPhotoGalleryInput.files[0];
+      if (f && activeRowPhotoOrderId) uploadPhotoForRowOrder(activeRowPhotoOrderId, f);
+    });
+  }
+  if (orderRowPhotoViewBtn) {
+    orderRowPhotoViewBtn.addEventListener("click", function () {
+      var o = activeRowPhotoOrderId ? findOrderById(activeRowPhotoOrderId) : null;
+      closeRowPhotoModal();
+      if (o && o.photoUrl) openOrderPhotoLightbox(o.photoUrl, "Фото заказа · " + (o.phone || ""));
+    });
+  }
+  if (orderRowPhotoDeleteBtn) {
+    orderRowPhotoDeleteBtn.addEventListener("click", function () {
+      var o = activeRowPhotoOrderId ? findOrderById(activeRowPhotoOrderId) : null;
+      closeRowPhotoModal();
+      if (!o) return;
+      if (!confirm("Удалить фото этого заказа?")) return;
+      o.photoUrl = "";
+      saveOrders();
+      renderOrdersTable();
+      cloudFetch("gift_orders", "POST", mapOrderToCloud(o)).catch(function () {});
+      syncOrdersToGoogleSheets();
+    });
+  }
+
   function resetOrderForm() {
     editingOrderId = null;
     orderPhoneInput.value = "";
     orderCommentInput.value = "";
     orderStatusSelect.value = "Принят";
+    setFormBoxesValue(0);
+    orderFormPhotoUrl = "";
+    orderFormLastPhotoBlob = null;
+    orderFormPhotoCleared = false;
+    orderFormPhotoUploading = false;
+    orderFormPhotoUploadPromise = null;
+    setFormOrderPhotoUI("", "");
 
     // По умолчанию для нового заказа дата выдачи пустая (обязательна к выбору)
     orderDateInput.setAttribute("data-iso", "");
@@ -1523,41 +1924,88 @@
       }
     }
 
-    var payload = {
-      id: editingOrderId || ("ord_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7)),
-      phone: phone,
-      orderType: orderTypeSelect.value || "",
-      giftName: items.length > 1 ? items.map(function (it) { return it.giftName; }).join(", ") : items[0].giftName,
-      qty: totalQty,
-      price: items[0].price,
-      total: grandTotal,
-      deliveryDate: deliveryDate,
-      warehouse: orderWarehouseSelect.value || "",
-      status: normalizeStatus(orderStatusSelect.value || "Принят"),
-      comment: orderCommentInput.value.trim(),
-      createdAt: existing ? existing.createdAt : Date.now(),
-      items: items
+    var finalizeOrderSave = function () {
+      var finalPhotoUrl = orderFormPhotoUrl || "";
+      if (!finalPhotoUrl && existing && existing.photoUrl && !orderFormPhotoCleared) {
+        finalPhotoUrl = existing.photoUrl;
+      }
+
+      var payload = {
+        id: editingOrderId || ("ord_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7)),
+        phone: phone,
+        orderType: orderTypeSelect.value || "",
+        giftName: items.length > 1 ? items.map(function (it) { return it.giftName; }).join(", ") : items[0].giftName,
+        qty: totalQty,
+        price: items[0].price,
+        total: grandTotal,
+        boxes: getFormBoxesValue(),
+        photoUrl: finalPhotoUrl,
+        deliveryDate: deliveryDate,
+        warehouse: orderWarehouseSelect.value || "",
+        status: normalizeStatus(orderStatusSelect.value || "Принят"),
+        comment: orderCommentInput.value.trim(),
+        createdAt: existing ? existing.createdAt : Date.now(),
+        items: items
+      };
+
+      if (editingOrderId) {
+        for (var j = 0; j < orders.length; j++) {
+          if (orders[j].id === editingOrderId) {
+            orders[j] = payload;
+            break;
+          }
+        }
+      } else {
+        orders.push(payload);
+      }
+
+      saveOrders();
+      populateOrderDropdowns();
+      resetOrderForm();
+      renderOrdersTable();
+      renderGiftsDashboard();
+
+      cloudFetch("gift_orders", "POST", mapOrderToCloud(payload)).catch(function () {});
+      syncOrdersToGoogleSheets();
     };
 
-    if (editingOrderId) {
-      for (var j = 0; j < orders.length; j++) {
-        if (orders[j].id === editingOrderId) {
-          orders[j] = payload;
-          break;
-        }
+    if (orderFormSubmitting) return;
+    var needsPhotoWait = orderFormPhotoUploading || (!orderFormPhotoUrl && !orderFormPhotoCleared && orderFormLastPhotoBlob);
+    if (needsPhotoWait) {
+      orderFormSubmitting = true;
+      var origBtnTxt = orderSubmitBtn ? orderSubmitBtn.textContent : "Сохранить заказ";
+      if (orderSubmitBtn) {
+        orderSubmitBtn.disabled = true;
+        orderSubmitBtn.textContent = "Загружаю фото...";
       }
-    } else {
-      orders.push(payload);
+      var waitP = orderFormPhotoUploadPromise
+        ? orderFormPhotoUploadPromise
+        : uploadOrderPhotoToSupabase(orderFormLastPhotoBlob, editingOrderId || ("ord_" + Date.now())).then(function (u) {
+            orderFormPhotoUrl = u;
+          });
+      waitP
+        .then(function () {
+          orderFormSubmitting = false;
+          if (orderSubmitBtn) {
+            orderSubmitBtn.disabled = false;
+            orderSubmitBtn.textContent = origBtnTxt;
+          }
+          finalizeOrderSave();
+        })
+        .catch(function () {
+          orderFormSubmitting = false;
+          if (orderSubmitBtn) {
+            orderSubmitBtn.disabled = false;
+            orderSubmitBtn.textContent = origBtnTxt;
+          }
+          if (confirm("Не удалось загрузить фото заказа в облако. Сохранить заказ без фото?")) {
+            finalizeOrderSave();
+          }
+        });
+      return;
     }
 
-    saveOrders();
-    populateOrderDropdowns();
-    resetOrderForm();
-    renderOrdersTable();
-    renderGiftsDashboard();
-
-    cloudFetch("gift_orders", "POST", mapOrderToCloud(payload)).catch(function () {});
-    syncOrdersToGoogleSheets();
+    finalizeOrderSave();
   });
 
   function statusBadgeClass(st) {
@@ -1605,6 +2053,7 @@
     if (key === "phone") return normalizePhone(o.phone);
     if (key === "giftName") return getOrderGiftsSummaryText(o).toLowerCase();
     if (key === "qty") return getOrderTotalQty(o);
+    if (key === "boxes") return Math.max(0, parseIntSafe(o.boxes));
     if (key === "price") {
       var items = getOrderItems(o);
       return items.length ? parseIntSafe(items[0].price) : 0;
@@ -1712,6 +2161,7 @@
     // Подсчёт строки итогов по текущей выборке (если выбран конкретный подарок — считаем именно его)
     var sumOrdersCount = 0;
     var sumTotalQty = 0;
+    var sumTotalBoxes = 0;
     var sumTotalMoney = 0;
     var sumByGift = {};
     var isSpecificGiftFilter = fGifts.length > 0;
@@ -1720,6 +2170,7 @@
       var soSt = normalizeStatus(so.status);
       if (fStatuses.length === 0 && soSt === "Отменён") continue;
       sumOrdersCount += 1;
+      sumTotalBoxes += Math.max(0, parseIntSafe(so.boxes));
       var sItems = getOrderItems(so);
       if (isSpecificGiftFilter) {
         for (var si1 = 0; si1 < sItems.length; si1++) {
@@ -1768,6 +2219,7 @@
         '<div class="orders-totals-main">' +
           "<span>Заказов: <strong>" + sumOrdersCount + "</strong></span>" +
           "<span>Всего подарков: <strong>" + formatPlainNumber(sumTotalQty) + " шт.</strong></span>" +
+          "<span>Коробок: <strong>" + formatPlainNumber(sumTotalBoxes) + " кор.</strong></span>" +
           "<span>Сумма: <strong>" + formatMoney(sumTotalMoney) + "</strong></span>" +
         "</div>" +
         (giftBreakdownInlineHtml
@@ -1780,12 +2232,13 @@
       numMap: numMap,
       ordersCount: sumOrdersCount,
       totalQty: sumTotalQty,
+      totalBoxes: sumTotalBoxes,
       totalMoney: sumTotalMoney
     };
 
     if (!filtered.length) {
       ordersTableBody.innerHTML =
-        '<tr><td colspan="10" class="empty-state">Заказы не найдены. Измените фильтр или добавьте заказ выше.</td></tr>';
+        '<tr><td colspan="11" class="empty-state">Заказы не найдены. Измените фильтр или добавьте заказ выше.</td></tr>';
       if (ordersTableFoot) ordersTableFoot.innerHTML = "";
       return;
     }
@@ -1841,6 +2294,11 @@
             (o.comment ? '<span class="cell-sub cell-comment">' + escapeHtml(o.comment) + "</span>" : "") +
           "</td>" +
           '<td class="num"><strong>' + formatPlainNumber(totalQty) + "</strong> шт.</td>" +
+          '<td class="num">' +
+            '<select class="order-boxes-select' + (parseIntSafe(o.boxes) > 0 ? " has-boxes" : "") + '" data-ord-boxes="' + escapeHtml(o.id) + '" aria-label="Коробок в заказе">' +
+              buildInlineBoxesOptionsHtml(o.boxes) +
+            "</select>" +
+          "</td>" +
           '<td class="num">' + priceHtml + "</td>" +
           '<td class="num col-total">' + formatMoney(o.total) + "</td>" +
           "<td>" +
@@ -1853,6 +2311,10 @@
           "</td>" +
           "<td>" +
             '<div class="row-actions-group">' +
+              (o.photoUrl
+                ? '<img src="' + escapeHtml(o.photoUrl) + '" class="ord-row-thumb" data-ord-photo-view="' + escapeHtml(o.id) + '" alt="Фото" title="Открыть фото заказа">'
+                : "") +
+              '<button type="button" class="ord-row-photo-btn' + (o.photoUrl ? " has-photo" : "") + '" data-ord-photo-btn="' + escapeHtml(o.id) + '" title="' + (o.photoUrl ? "Заменить или удалить фото заказа" : "Добавить фото заказа") + '">📷</button>' +
               (normSt !== "Выдан"
                 ? '<button type="button" class="row-done-btn" data-ord-done="' + escapeHtml(o.id) + '" title="Отметить выданным">✓</button>'
                 : "") +
@@ -1874,6 +2336,7 @@
               : "") +
           "</td>" +
           '<td class="num"><strong>' + formatPlainNumber(sumTotalQty) + "</strong> шт.</td>" +
+          '<td class="num"><strong>' + formatPlainNumber(sumTotalBoxes) + "</strong> кор.</td>" +
           '<td class="num"></td>' +
           '<td class="num col-total">' + formatMoney(sumTotalMoney) + "</td>" +
           '<td colspan="2"></td>' +
@@ -1896,6 +2359,40 @@
         renderOrdersTable();
       });
     }
+  }
+
+  function buildInlineBoxesOptionsHtml(currentBoxes) {
+    var cur = Math.max(0, parseIntSafe(currentBoxes));
+    var html = '<option value="0"' + (cur === 0 ? " selected" : "") + ">—</option>";
+    for (var i = 1; i <= 30; i++) {
+      html += '<option value="' + i + '"' + (cur === i ? " selected" : "") + ">" + i + " кор.</option>";
+    }
+    if (cur > 30) {
+      html += '<option value="' + cur + '" selected>' + cur + " кор.</option>";
+    }
+    html += '<option value="custom">Своё...</option>';
+    return html;
+  }
+
+  function updateOrderBoxes(id, rawVal) {
+    var target = findOrderById(id);
+    if (!target) return;
+    var nextVal = 0;
+    if (rawVal === "custom") {
+      var entered = prompt("Введите количество коробок для заказа:", String(target.boxes || ""));
+      if (entered === null) {
+        renderOrdersTable();
+        return;
+      }
+      nextVal = Math.max(0, parseIntSafe(entered));
+    } else {
+      nextVal = Math.max(0, parseIntSafe(rawVal));
+    }
+    target.boxes = nextVal;
+    saveOrders();
+    renderOrdersTable();
+    cloudFetch("gift_orders", "POST", mapOrderToCloud(target)).catch(function () {});
+    syncOrdersToGoogleSheets();
   }
 
   function buildInlineWarehouseOptionsHtml(currentWh) {
@@ -1941,6 +2438,11 @@
   }
 
   ordersTableBody.addEventListener("change", function (e) {
+    var boxId = e.target && e.target.getAttribute("data-ord-boxes");
+    if (boxId) {
+      updateOrderBoxes(boxId, e.target.value);
+      return;
+    }
     var whId = e.target && e.target.getAttribute("data-ord-wh");
     if (whId) {
       updateOrderWarehouse(whId, e.target.value);
@@ -1953,6 +2455,21 @@
   });
 
   ordersTableBody.addEventListener("click", function (e) {
+    var photoViewId = e.target && e.target.getAttribute("data-ord-photo-view");
+    if (photoViewId) {
+      var oPv = findOrderById(photoViewId);
+      if (oPv && oPv.photoUrl) {
+        openOrderPhotoLightbox(oPv.photoUrl, "Фото заказа · " + (oPv.phone || ""));
+      }
+      return;
+    }
+
+    var photoBtnId = e.target && e.target.getAttribute("data-ord-photo-btn");
+    if (photoBtnId) {
+      openRowPhotoModal(photoBtnId);
+      return;
+    }
+
     var doneId = e.target && e.target.getAttribute("data-ord-done");
     if (doneId) {
       updateOrderStatus(doneId, "Выдан");
@@ -1991,6 +2508,13 @@
           }
           orderStatusSelect.value = normalizeStatus(o.status || "Принят");
           orderCommentInput.value = o.comment || "";
+          setFormBoxesValue(o.boxes || 0);
+          orderFormPhotoUrl = o.photoUrl || "";
+          orderFormLastPhotoBlob = null;
+          orderFormPhotoCleared = false;
+          orderFormPhotoUploading = false;
+          orderFormPhotoUploadPromise = null;
+          setFormOrderPhotoUI(orderFormPhotoUrl, orderFormPhotoUrl ? "Фото заказа прикреплено" : "");
           checkDuplicatePhone();
           orderCancelEditBtn.classList.remove("hidden");
           orderSubmitBtn.textContent = "Обновить заказ";
@@ -2118,25 +2642,93 @@
     return parts.length ? parts.join(" · ") : "Все заказы (без фильтров)";
   }
 
-  function buildOrdersPdfReportNode(snap, period) {
+  function preloadOrdersPdfPhotos(rows) {
+    var map = {};
+    var uniqueUrls = [];
+    for (var i = 0; i < rows.length; i++) {
+      var u = rows[i] && rows[i].photoUrl ? String(rows[i].photoUrl).trim() : "";
+      if (u && uniqueUrls.indexOf(u) === -1) uniqueUrls.push(u);
+    }
+    if (!uniqueUrls.length) return Promise.resolve(map);
+
+    var tasks = uniqueUrls.map(function (url) {
+      return fetch(url, { mode: "cors", credentials: "omit" })
+        .then(function (res) {
+          if (!res.ok) throw new Error("img-fetch");
+          return res.blob();
+        })
+        .then(function (blob) {
+          return new Promise(function (resolve) {
+            var reader = new FileReader();
+            reader.onload = function () {
+              map[url] = reader.result || url;
+              resolve();
+            };
+            reader.onerror = function () {
+              map[url] = url;
+              resolve();
+            };
+            reader.readAsDataURL(blob);
+          });
+        })
+        .catch(function () {
+          map[url] = url;
+        });
+    });
+
+    return Promise.all(tasks).then(function () { return map; });
+  }
+
+  function waitForPdfImagesLoaded(container) {
+    var imgs = container ? container.querySelectorAll("img") : [];
+    if (!imgs.length) return Promise.resolve();
+    var waiters = [];
+    for (var i = 0; i < imgs.length; i++) {
+      (function (img) {
+        if (img.complete && img.naturalWidth > 0) return;
+        waiters.push(new Promise(function (resolve) {
+          var done = false;
+          var finish = function () {
+            if (done) return;
+            done = true;
+            resolve();
+          };
+          img.onload = finish;
+          img.onerror = finish;
+          setTimeout(finish, 3500);
+        }));
+      })(imgs[i]);
+    }
+    return Promise.all(waiters);
+  }
+
+  function buildOrdersPdfReportNode(snap, period, includePhotos, photoDataMap) {
     var rows = snap.rows || [];
     var numMap = snap.numMap || {};
     var fromTxt = formatDisplayDate(period.from);
     var toTxt = formatDisplayDate(period.to);
-
-    var root = document.createElement("div");
-    root.style.cssText =
-      "width: 100%; background: #ffffff; color: #2d1e17; " +
-      "font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; " +
-      "font-size: 11px; line-height: 1.35; box-sizing: border-box; padding: 2px;";
+    var pMap = photoDataMap || {};
+    var totalBoxes = snap.totalBoxes !== undefined ? snap.totalBoxes : 0;
 
     var rowsHtml = "";
     for (var i = 0; i < rows.length; i++) {
       var o = rows[i];
       var ordNum = numMap[o.id] || (i + 1);
       var qty = getOrderTotalQty(o);
+      var bx = Math.max(0, parseIntSafe(o.boxes));
       var normSt = normalizeStatus(o.status);
       var giftsTxt = getOrderGiftsSummaryText(o);
+      var photoCellHtml = "";
+      if (includePhotos) {
+        var pUrl = o.photoUrl ? String(o.photoUrl).trim() : "";
+        var imgSrc = pUrl ? (pMap[pUrl] || pUrl) : "";
+        photoCellHtml =
+          '<td style="border:1px solid #e2dbd0;padding:3px;text-align:center;vertical-align:middle;width:52px;">' +
+            (imgSrc
+              ? '<img src="' + escapeHtml(imgSrc) + '" crossOrigin="anonymous" style="width:44px;height:44px;object-fit:cover;border-radius:6px;display:block;margin:0 auto;border:1px solid #d5cab9;" alt="">'
+              : '<span style="color:#b6a99c;font-size:10px;">—</span>') +
+          "</td>";
+      }
       rowsHtml +=
         '<tr style="page-break-inside: avoid; break-inside: avoid;">' +
           '<td style="border:1px solid #e2dbd0;padding:5px 6px;text-align:center;white-space:nowrap;">' + ordNum + "</td>" +
@@ -2150,13 +2742,21 @@
             (o.comment ? '<div style="font-size:9.5px;color:#685449;margin-top:2px;">' + escapeHtml(o.comment) + "</div>" : "") +
           "</td>" +
           '<td style="border:1px solid #e2dbd0;padding:5px 6px;text-align:right;white-space:nowrap;">' + formatPlainNumber(qty) + " шт.</td>" +
+          '<td style="border:1px solid #e2dbd0;padding:5px 6px;text-align:center;white-space:nowrap;">' + (bx > 0 ? (formatPlainNumber(bx) + " кор.") : "—") + "</td>" +
           '<td style="border:1px solid #e2dbd0;padding:5px 6px;text-align:right;font-weight:700;white-space:nowrap;">' + escapeHtml(formatMoney(o.total)) + "</td>" +
           '<td style="border:1px solid #e2dbd0;padding:5px 6px;white-space:nowrap;">' +
             escapeHtml(normSt) +
             (o.warehouse ? '<div style="font-size:9.5px;color:#685449;">' + escapeHtml(o.warehouse) + "</div>" : "") +
           "</td>" +
+          photoCellHtml +
         "</tr>";
     }
+
+    var root = document.createElement("div");
+    root.style.cssText =
+      "width: 100%; background: #ffffff; color: #2d1e17; " +
+      "font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; " +
+      "font-size: 11px; line-height: 1.35; box-sizing: border-box; padding: 2px;";
 
     root.innerHTML =
       '<div style="border-bottom: 2px solid #1b5e20; padding-bottom: 8px; margin-bottom: 10px;">' +
@@ -2175,21 +2775,27 @@
           '<div style="font-size:9.5px;color:#92400e;text-transform:uppercase;font-weight:700;">Всего подарков</div>' +
           '<div style="font-size:14px;font-weight:800;color:#92400e;">' + formatPlainNumber(snap.totalQty) + " шт.</div>" +
         "</div>" +
+        '<div style="flex:1;background:#f5f3ff;border:1px solid #c4b5fd;border-radius:8px;padding:7px 10px;">' +
+          '<div style="font-size:9.5px;color:#5b21b6;text-transform:uppercase;font-weight:700;">Коробок</div>' +
+          '<div style="font-size:14px;font-weight:800;color:#5b21b6;">' + formatPlainNumber(totalBoxes) + " кор.</div>" +
+        "</div>" +
         '<div style="flex:1;background:#f0fae8;border:1px solid #9bd96e;border-radius:8px;padding:7px 10px;">' +
           '<div style="font-size:9.5px;color:#1b5e20;text-transform:uppercase;font-weight:700;">Итого сумма</div>' +
           '<div style="font-size:14px;font-weight:800;color:#1b5e20;white-space:nowrap;">' + escapeHtml(formatMoney(snap.totalMoney)) + "</div>" +
         "</div>" +
       "</div>" +
-      '<table style="width:100%;border-collapse:collapse;font-size:10.5px;">' +
+      '<table style="width:100%;border-collapse:collapse;font-size:10px;">' +
         "<thead>" +
           '<tr style="background:#1b5e20;color:#ffffff;">' +
-            '<th style="border:1px solid #1b5e20;padding:6px;text-align:center;width:30px;">№</th>' +
-            '<th style="border:1px solid #1b5e20;padding:6px;text-align:left;white-space:nowrap;">Дата</th>' +
-            '<th style="border:1px solid #1b5e20;padding:6px;text-align:left;">Телефон / Исп.</th>' +
-            '<th style="border:1px solid #1b5e20;padding:6px;text-align:left;">Подарки / Комментарий</th>' +
-            '<th style="border:1px solid #1b5e20;padding:6px;text-align:right;white-space:nowrap;">Кол-во</th>' +
-            '<th style="border:1px solid #1b5e20;padding:6px;text-align:right;white-space:nowrap;">Сумма</th>' +
-            '<th style="border:1px solid #1b5e20;padding:6px;text-align:left;">Статус / Склад</th>' +
+            '<th style="border:1px solid #1b5e20;padding:5px;text-align:center;width:28px;">№</th>' +
+            '<th style="border:1px solid #1b5e20;padding:5px;text-align:left;white-space:nowrap;">Дата</th>' +
+            '<th style="border:1px solid #1b5e20;padding:5px;text-align:left;">Телефон / Исп.</th>' +
+            '<th style="border:1px solid #1b5e20;padding:5px;text-align:left;">Подарки / Комментарий</th>' +
+            '<th style="border:1px solid #1b5e20;padding:5px;text-align:right;white-space:nowrap;">Кол-во</th>' +
+            '<th style="border:1px solid #1b5e20;padding:5px;text-align:center;white-space:nowrap;">Коробок</th>' +
+            '<th style="border:1px solid #1b5e20;padding:5px;text-align:right;white-space:nowrap;">Сумма</th>' +
+            '<th style="border:1px solid #1b5e20;padding:5px;text-align:left;">Статус / Склад</th>' +
+            (includePhotos ? '<th style="border:1px solid #1b5e20;padding:5px;text-align:center;width:52px;">Фото</th>' : "") +
           "</tr>" +
         "</thead>" +
         "<tbody>" + rowsHtml + "</tbody>" +
@@ -2222,30 +2828,34 @@
       return;
     }
 
+    var includePhotos = ordersPdfWithPhotosToggle ? !!ordersPdfWithPhotosToggle.checked : true;
     var origText = ordersShareWhatsappPdfBtn ? ordersShareWhatsappPdfBtn.textContent : "";
     if (ordersShareWhatsappPdfBtn) {
       ordersShareWhatsappPdfBtn.disabled = true;
-      ordersShareWhatsappPdfBtn.textContent = "Готовлю PDF...";
+      ordersShareWhatsappPdfBtn.textContent = includePhotos ? "Загружаю фото..." : "Готовлю PDF...";
     }
 
     var period = resolveOrdersReportPeriod(snap.rows);
     var fileName = "Заказы_с_" + formatDisplayDate(period.from) + "_по_" + formatDisplayDate(period.to) + ".pdf";
-    var reportEl = buildOrdersPdfReportNode(snap, period);
 
-    var opts = {
-      margin: [8, 8, 8, 8],
-      filename: fileName,
-      image: { type: "jpeg", quality: 0.95 },
-      html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0, backgroundColor: "#ffffff" },
-      jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
-      pagebreak: { mode: ["css", "legacy"] }
-    };
+    var photoPrep = includePhotos ? preloadOrdersPdfPhotos(snap.rows) : Promise.resolve({});
 
-    window
-      .html2pdf()
-      .set(opts)
-      .from(reportEl)
-      .outputPdf("blob")
+    photoPrep
+      .then(function (photoDataMap) {
+        if (ordersShareWhatsappPdfBtn) ordersShareWhatsappPdfBtn.textContent = "Готовлю PDF...";
+        var reportEl = buildOrdersPdfReportNode(snap, period, includePhotos, photoDataMap);
+        return waitForPdfImagesLoaded(reportEl).then(function () {
+          var opts = {
+            margin: [8, 8, 8, 8],
+            filename: fileName,
+            image: { type: "jpeg", quality: 0.94 },
+            html2canvas: { scale: 2, useCORS: true, allowTaint: false, scrollX: 0, scrollY: 0, backgroundColor: "#ffffff" },
+            jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+            pagebreak: { mode: ["css", "legacy"] }
+          };
+          return window.html2pdf().set(opts).from(reportEl).outputPdf("blob");
+        });
+      })
       .then(function (pdfBlob) {
         var shared = false;
         try {

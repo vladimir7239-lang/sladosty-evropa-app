@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261216_wh1">
+  <link rel="stylesheet" href="styles.css?v=20261216_ord1">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -576,6 +576,35 @@
               </div>
             </div>
 
+            <!-- Коробок и Фото заказа -->
+            <div class="two-col-tight ord-boxes-photo-row" style="margin-bottom: 12px;">
+              <div class="field-group">
+                <label for="orderBoxesSelect">Коробок в заказе</label>
+                <div class="ord-boxes-input-row">
+                  <select id="orderBoxesSelect" class="ui-select" aria-label="Количество коробок"></select>
+                  <input type="number" id="orderBoxesInput" class="ui-input hidden" min="0" step="1" inputmode="numeric" placeholder="Кол-во" style="width: 84px; text-align: center; font-weight: 700;">
+                </div>
+              </div>
+              <div class="field-group">
+                <label>Фото заказа</label>
+                <div class="ord-photo-form-box">
+                  <label class="btn btn-secondary btn-compact ord-photo-pick-btn" title="Сфотографировать заказ камерой">
+                    📷 Камера
+                    <input type="file" id="orderPhotoCameraInput" accept="image/*" capture="environment" class="wh-sr-file-input">
+                  </label>
+                  <label class="btn btn-secondary btn-compact ord-photo-pick-btn" title="Выбрать фото заказа из галереи">
+                    🖼 Галерея
+                    <input type="file" id="orderPhotoGalleryInput" accept="image/*" class="wh-sr-file-input">
+                  </label>
+                  <div id="orderPhotoPreviewWrap" class="ord-photo-preview-wrap hidden">
+                    <img id="orderPhotoPreviewImg" src="" alt="Фото заказа" class="ord-photo-preview-img">
+                    <button type="button" id="orderPhotoClearBtn" class="ord-photo-clear-btn" title="Удалить фото">✕</button>
+                  </div>
+                </div>
+                <div id="orderPhotoStatusText" class="ord-photo-status-text"></div>
+              </div>
+            </div>
+
             <!-- Итого по заказу -->
             <div class="hero-metric hero-balance" style="margin-bottom: 12px; padding: 10px 14px;">
               <span class="hero-label">Общая сумма заказа</span>
@@ -657,6 +686,10 @@
               </div>
               <div class="journal-actions">
                 <button type="button" id="ordersShareWhatsappPdfBtn" class="btn btn-secondary btn-compact wh-wa-pdf-btn" title="Сформировать PDF по текущим отфильтрованным заказам и отправить в WhatsApp">Отправить в WhatsApp (PDF)</button>
+                <label class="wh-pdf-photo-toggle" title="Включать миниатюры фото заказов в PDF-отчёт (снимите галочку для быстрой выгрузки)">
+                  <input type="checkbox" id="ordersPdfWithPhotosToggle" checked>
+                  <span>С фото</span>
+                </label>
                 <button type="button" id="syncOrdersSheetBtn" class="btn btn-secondary btn-compact" title="Выгрузить заказы на лист «Заказы» в Google Таблице">В Таблицу</button>
                 <button type="button" id="toolbarStatusColorsBtn" class="btn btn-secondary btn-compact">Цвета статусов</button>
                 <button type="button" id="ordersOpenTrashBtn" class="btn btn-secondary btn-compact wh-trash-btn" title="Корзина удалённых заказов">🗑 Корзина (<span id="ordersTrashCount">0</span>)</button>
@@ -676,6 +709,7 @@
                     <th class="sortable-th" data-sort="phone">Телефон / Исполнитель <span class="sort-arrow"></span></th>
                     <th class="sortable-th" data-sort="giftName">Подарки <span class="sort-arrow"></span></th>
                     <th class="num sortable-th" data-sort="qty">Кол-во <span class="sort-arrow"></span></th>
+                    <th class="num sortable-th" data-sort="boxes">Коробок <span class="sort-arrow"></span></th>
                     <th class="num sortable-th" data-sort="price">Цена <span class="sort-arrow"></span></th>
                     <th class="num col-total sortable-th" data-sort="total">Сумма <span class="sort-arrow"></span></th>
                     <th class="sortable-th" data-sort="warehouse">Склад / Статус <span class="sort-arrow"></span></th>
@@ -1868,6 +1902,41 @@
     </div>
   </div>
 
+  <!-- МОДАЛКА ВЫБОРА ФОТО ДЛЯ СТРОКИ ЗАКАЗА -->
+  <div id="orderRowPhotoModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="list-dialog" style="max-width: 360px;">
+      <div class="modal-head">
+        <span id="orderRowPhotoModalTitle" class="modal-title">📷 Фото заказа</span>
+        <button type="button" id="orderRowPhotoCloseBtn" class="modal-close">✕</button>
+      </div>
+      <div class="ord-row-photo-menu">
+        <label class="btn btn-primary ord-row-photo-action">
+          📷 Сфотографировать
+          <input type="file" id="orderRowPhotoCameraInput" accept="image/*" capture="environment" class="wh-sr-file-input">
+        </label>
+        <label class="btn btn-secondary ord-row-photo-action">
+          🖼 Выбрать из галереи
+          <input type="file" id="orderRowPhotoGalleryInput" accept="image/*" class="wh-sr-file-input">
+        </label>
+        <button type="button" id="orderRowPhotoViewBtn" class="btn btn-secondary ord-row-photo-action hidden">👁 Открыть фото крупно</button>
+        <button type="button" id="orderRowPhotoDeleteBtn" class="btn btn-secondary ord-row-photo-action ord-row-photo-del hidden">🗑 Удалить фото</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ЛАЙТБОКС ПРОСМОТРА ФОТО ЗАКАЗА -->
+  <div id="orderPhotoLightbox" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="list-dialog ord-lightbox-dialog">
+      <div class="modal-head">
+        <span id="orderPhotoLightboxCaption" class="modal-title">Фото заказа</span>
+        <button type="button" id="orderPhotoLightboxCloseBtn" class="modal-close">✕</button>
+      </div>
+      <div class="ord-lightbox-body">
+        <img id="orderPhotoLightboxImg" src="" alt="Фото заказа">
+      </div>
+    </div>
+  </div>
+
   <!-- МОДАЛКА ПРЕДУПРЕЖДЕНИЯ О ПОВТОРНОМ ПРИХОДЕ ТОВАРА ЗА СЕГОДНЯ -->
   <div id="whSameDayDupModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="list-dialog" style="max-width: 520px;">
@@ -1987,7 +2056,7 @@
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="auth.js"></script>
   <script src="app.js?v=20261214_ms1"></script>
-  <script src="orders.js?v=20261215_ch2"></script>
+  <script src="orders.js?v=20261216_ord1"></script>
   <script src="warehouse.js?v=20261216_wh1"></script>
   <script src="documents.js?v=20261215_ai2"></script>
   <script src="ai_assistant.js?v=20261215_ai2"></script>

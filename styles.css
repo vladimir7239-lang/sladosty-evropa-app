@@ -5026,6 +5026,172 @@ body.view-mobile .list-add-row > button {
   min-width: 0 !important;
 }
 
+/* Коробок и фото заказа (форма, таблица, лайтбокс) */
+.ord-boxes-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ord-boxes-input-row > select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ord-photo-form-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ord-photo-pick-btn {
+  cursor: pointer;
+  margin: 0 !important;
+}
+
+.ord-photo-preview-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ord-photo-preview-wrap.hidden {
+  display: none !important;
+}
+
+.ord-photo-preview-img {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1.5px solid #cbd5e1;
+  cursor: pointer;
+  display: block;
+}
+
+.ord-photo-clear-btn {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: none;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ord-photo-status-text {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  margin-top: 4px;
+  min-height: 14px;
+}
+
+.order-boxes-select {
+  height: 30px;
+  min-width: 72px;
+  padding: 2px 6px;
+  border: 1px solid #d5cab9;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #4b3b32;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.order-boxes-select.has-boxes {
+  border-color: #7c3aed;
+  background: #f5f3ff;
+  color: #5b21b6;
+}
+
+.ord-row-thumb {
+  width: 32px;
+  height: 32px;
+  object-fit: cover;
+  border-radius: 7px;
+  border: 1.5px solid #94a3b8;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.12s ease;
+}
+
+.ord-row-thumb:hover {
+  transform: scale(1.08);
+}
+
+.ord-row-photo-btn {
+  height: 30px;
+  min-width: 32px;
+  padding: 0 7px;
+  border: 1px solid #d5cab9;
+  border-radius: 8px;
+  background: #faf7f2;
+  font-size: 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ord-row-photo-btn:hover {
+  background: #eef2ff;
+  border-color: #93c5fd;
+}
+
+.ord-row-photo-btn.has-photo {
+  background: #f0fdf4;
+  border-color: #86efac;
+}
+
+.ord-row-photo-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ord-row-photo-action {
+  width: 100%;
+  justify-content: center;
+  cursor: pointer;
+  margin: 0 !important;
+}
+
+.ord-row-photo-del {
+  color: #b91c1c !important;
+  border-color: #fca5a5 !important;
+}
+
+.ord-lightbox-dialog {
+  max-width: 760px !important;
+  width: 94vw !important;
+}
+
+.ord-lightbox-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+.ord-lightbox-body img {
+  max-width: 100%;
+  max-height: 76vh;
+  border-radius: 10px;
+  object-fit: contain;
+  display: block;
+}
+
 /* Модалка повторного прихода товара за тот же день */
 .wh-sameday-info {
   display: flex;

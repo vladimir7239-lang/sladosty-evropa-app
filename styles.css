@@ -5026,6 +5026,59 @@ body.view-mobile .list-add-row > button {
   min-width: 0 !important;
 }
 
+/* Модалка повторного прихода товара за тот же день */
+.wh-sameday-info {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-primary);
+}
+
+.wh-sameday-msg {
+  font-size: 14px;
+}
+
+.wh-sameday-card {
+  background: #faf7f2;
+  border: 1px solid #e6ddd0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+}
+
+.wh-sameday-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wh-sameday-preview {
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  border-radius: 10px;
+  padding: 9px 12px;
+  color: #15803d;
+  font-size: 13.5px;
+}
+
+.wh-sameday-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.wh-sameday-actions > .btn {
+  width: 100%;
+  justify-content: center;
+}
+
 /* ==================== МУЛЬТИВЫБОР В ВЫПАДАЮЩИХ СПИСКАХ ФИЛЬТРОВ ==================== */
 .ms-wrap {
   position: relative;

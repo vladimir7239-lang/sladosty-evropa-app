@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261215_ch1">
+  <link rel="stylesheet" href="styles.css?v=20261216_wh1">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -999,7 +999,7 @@
                     <strong id="whLiveSumText" class="wh-live-sum-val">0 ₸</strong>
                   </div>
                   <div class="wh-submit-btns">
-                    <button type="button" id="whCancelEditBtn" class="btn btn-secondary hidden" style="height: 42px;">Отмена</button>
+                    <button type="button" id="whCancelEditBtn" class="btn btn-secondary" style="height: 42px;" title="Сбросить заполненные поля, фото и штрихкоды">Отмена</button>
                     <button type="submit" id="whSubmitBtn" class="btn btn-primary" style="height: 42px; padding: 0 20px;">+ Добавить приход</button>
                   </div>
                 </div>
@@ -1024,7 +1024,7 @@
                 </div>
               </div>
               <div class="form-actions" style="margin-top: 10px; justify-content: flex-end;">
-                <button type="button" id="whCancelEditExpBtn" class="btn btn-secondary hidden" style="height: 40px;">Отмена</button>
+                <button type="button" id="whCancelEditExpBtn" class="btn btn-secondary" style="height: 40px;" title="Очистить поля расхода">Отмена</button>
                 <button type="submit" id="whSubmitExpBtn" class="btn btn-primary wh-btn-expense" style="height: 40px;">− Записать расход</button>
               </div>
             </div>
@@ -1063,6 +1063,9 @@
                 </select>
                 <select id="whFilterProductSelect" class="ui-select compact-select" style="width: 145px;">
                   <option value="ALL">Все товары</option>
+                </select>
+                <select id="whFilterPerBoxSelect" class="ui-select compact-select" style="width: 125px;">
+                  <option value="ALL">Все шт/кор</option>
                 </select>
                 <select id="whFilterTypeSelect" class="ui-select compact-select" style="width: 140px;">
                   <option value="all">Все операции</option>
@@ -1865,6 +1868,22 @@
     </div>
   </div>
 
+  <!-- МОДАЛКА ПРЕДУПРЕЖДЕНИЯ О ПОВТОРНОМ ПРИХОДЕ ТОВАРА ЗА СЕГОДНЯ -->
+  <div id="whSameDayDupModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="list-dialog" style="max-width: 520px;">
+      <div class="modal-head">
+        <span class="modal-title">⚠️ Товар уже вводился за эту дату</span>
+        <button type="button" id="whSameDayDupCloseBtn" class="modal-close">✕</button>
+      </div>
+      <div id="whSameDayDupInfo" class="wh-sameday-info"></div>
+      <div class="wh-sameday-actions">
+        <button type="button" id="whSameDayMergeBtn" class="btn btn-primary">➕ Добавить к текущему приходу и обновить</button>
+        <button type="button" id="whSameDayAddNewBtn" class="btn btn-secondary">Записать отдельной строкой</button>
+        <button type="button" id="whSameDayCancelBtn" class="btn btn-secondary">Отмена</button>
+      </div>
+    </div>
+  </div>
+
   <!-- МОДАЛКА ДИАГРАММЫ ПОДАРКОВ ПО ДНЯМ -->
   <div id="giftsChartModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="list-dialog gifts-chart-dialog">
@@ -1969,7 +1988,7 @@
   <script src="auth.js"></script>
   <script src="app.js?v=20261214_ms1"></script>
   <script src="orders.js?v=20261215_ch2"></script>
-  <script src="warehouse.js?v=20261214_ms1"></script>
+  <script src="warehouse.js?v=20261216_wh1"></script>
   <script src="documents.js?v=20261215_ai2"></script>
   <script src="ai_assistant.js?v=20261215_ai2"></script>
 </body>

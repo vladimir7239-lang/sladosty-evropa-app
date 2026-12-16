@@ -240,7 +240,15 @@
   var whFilterDateToClearBtn = document.getElementById("whFilterDateToClearBtn");
   var whFilterSupplierSelect = document.getElementById("whFilterSupplierSelect");
   var whFilterProductSelect = document.getElementById("whFilterProductSelect");
+  var whFilterPerBoxSelect = document.getElementById("whFilterPerBoxSelect");
   var whFilterTypeSelect = document.getElementById("whFilterTypeSelect");
+  var whSameDayDupModal = document.getElementById("whSameDayDupModal");
+  var whSameDayDupCloseBtn = document.getElementById("whSameDayDupCloseBtn");
+  var whSameDayDupInfo = document.getElementById("whSameDayDupInfo");
+  var whSameDayMergeBtn = document.getElementById("whSameDayMergeBtn");
+  var whSameDayAddNewBtn = document.getElementById("whSameDayAddNewBtn");
+  var whSameDayCancelBtn = document.getElementById("whSameDayCancelBtn");
+  var pendingSameDayContext = null;
   var warehouseTable = document.getElementById("warehouseTable");
   var warehouseTableBody = document.getElementById("warehouseTableBody");
   var warehouseTableFoot = document.getElementById("warehouseTableFoot");
@@ -1570,6 +1578,44 @@
       whFilterProductSelect.value = prevFilterProd;
     }
 
+    // Фильтр по штукам в коробке
+    if (whFilterPerBoxSelect) {
+      var prevPerBox = whFilterPerBoxSelect.value || "ALL";
+      var seenPerBox = {};
+      var perBoxVals = [];
+      for (var pbi = 0; pbi < entries.length; pbi++) {
+        if (entries[pbi].type === "in") {
+          var pbVal = parseNum(entries[pbi].perBox);
+          var pbKey = String(pbVal);
+          if (!seenPerBox[pbKey]) {
+            seenPerBox[pbKey] = true;
+            perBoxVals.push(pbVal);
+          }
+        }
+      }
+      for (var pbp = 0; pbp < products.length; pbp++) {
+        var pbProd = parseNum(products[pbp].perBox);
+        if (pbProd > 0) {
+          var pbPKey = String(pbProd);
+          if (!seenPerBox[pbPKey]) {
+            seenPerBox[pbPKey] = true;
+            perBoxVals.push(pbProd);
+          }
+        }
+      }
+      perBoxVals.sort(function (a, b) { return a - b; });
+      whFilterPerBoxSelect.innerHTML = '<option value="ALL">Все шт/кор</option>';
+      for (var pbk = 0; pbk < perBoxVals.length; pbk++) {
+        var optPB = document.createElement("option");
+        optPB.value = String(perBoxVals[pbk]);
+        optPB.textContent = perBoxVals[pbk] > 0 ? (formatPlain(perBoxVals[pbk]) + " шт/кор") : "Без шт/кор (0)";
+        whFilterPerBoxSelect.appendChild(optPB);
+      }
+      if (prevPerBox && (prevPerBox === "ALL" || seenPerBox[prevPerBox])) {
+        whFilterPerBoxSelect.value = prevPerBox;
+      }
+    }
+
     if (whSuppliersCount) whSuppliersCount.textContent = String(suppliers.length);
     if (whProductsCount) whProductsCount.textContent = String(products.length);
   }
@@ -2148,8 +2194,6 @@
     whExpAmountInput.value = "";
     whExpCommentInput.value = "";
 
-    whCancelEditBtn.classList.add("hidden");
-    whCancelEditExpBtn.classList.add("hidden");
     whSubmitBtn.textContent = "+ Добавить приход";
     whSubmitExpBtn.textContent = "− Записать расход";
     whSuggestList.classList.add("hidden");
@@ -2158,6 +2202,98 @@
 
   whCancelEditBtn.addEventListener("click", function () { resetForm(true); });
   whCancelEditExpBtn.addEventListener("click", function () { resetForm(true); });
+
+  function findSameDayIncomingMatches(dateIso, productName) {
+    var normTarget = normalizeSearchKey(productName);
+    var lowTarget = String(productName || "").trim().toLowerCase();
+    var matches = [];
+    for (var i = 0; i < entries.length; i++) {
+      var en = entries[i];
+      if (!en || en.type !== "in" || en.date !== dateIso) continue;
+      var enLow = String(en.name || "").trim().toLowerCase();
+      if ((enLow && enLow === lowTarget) || (normTarget && normalizeSearchKey(en.name) === normTarget)) {
+        matches.push(en);
+      }
+    }
+    return matches;
+  }
+
+  function closeSameDayDupModal() {
+    pendingSameDayContext = null;
+    if (whSameDayDupModal) whSameDayDupModal.classList.add("hidden");
+  }
+
+  function openSameDayDupModal(matches, newBoxes, newPerBox, newPrice, newSupplier, onMerge, onAddNew) {
+    if (!whSameDayDupModal || !whSameDayDupInfo || !matches.length) {
+      if (onAddNew) onAddNew();
+      return;
+    }
+    var target = matches[matches.length - 1]; // последний приход этого товара за сегодня
+    var oldBoxes = parseNum(target.boxes);
+    var oldPerBox = parseNum(target.perBox);
+    var oldPrice = parseNum(target.price);
+    var oldTotal = parseNum(target.total);
+
+    var mergedBoxes = oldBoxes + newBoxes;
+    var mergedPerBox = newPerBox > 0 ? newPerBox : oldPerBox;
+    var mergedPrice = newPrice > 0 ? newPrice : oldPrice;
+    var mergedTotal = Math.round(mergedBoxes * mergedPerBox * mergedPrice);
+
+    pendingSameDayContext = {
+      targetEntry: target,
+      onMerge: onMerge,
+      onAddNew: onAddNew
+    };
+
+    var moreNote = matches.length > 1
+      ? '<div class="muted-text" style="font-size:12px;margin-top:4px;">За эту дату найдено ' + matches.length + ' приходов этого товара (будет обновлён последний).</div>'
+      : "";
+
+    whSameDayDupInfo.innerHTML =
+      '<div class="wh-sameday-msg">' +
+        "Товар <strong>«" + escapeHtml(target.name) + "»</strong> уже был оприходован <strong>" + escapeHtml(formatDisplayDate(target.date)) + "</strong>." +
+      "</div>" +
+      '<div class="wh-sameday-card">' +
+        '<div class="wh-sameday-row"><span>Текущий приход:</span><strong>' +
+          formatPlain(oldBoxes) + " кор. × " + formatPlain(oldPerBox) + " шт. · " + formatMoney(oldPrice) + " = " + formatMoney(oldTotal) +
+        "</strong></div>" +
+        '<div class="wh-sameday-row"><span>Поставщик:</span><span>' + escapeHtml(target.supplier || "—") + "</span></div>" +
+        '<div class="wh-sameday-row"><span>Новый ввод:</span><strong>+' +
+          formatPlain(newBoxes) + " кор. × " + formatPlain(newPerBox) + " шт. · " + formatMoney(newPrice) +
+        "</strong></div>" +
+      "</div>" +
+      '<div class="wh-sameday-preview">' +
+        "Если объединить: <strong>" +
+          formatPlain(mergedBoxes) + " кор. × " + formatPlain(mergedPerBox) + " шт. · " + formatMoney(mergedPrice) +
+          " = " + formatMoney(mergedTotal) +
+        "</strong>" +
+      "</div>" +
+      moreNote;
+
+    whSameDayDupModal.classList.remove("hidden");
+  }
+
+  if (whSameDayDupCloseBtn) whSameDayDupCloseBtn.addEventListener("click", closeSameDayDupModal);
+  if (whSameDayCancelBtn) whSameDayCancelBtn.addEventListener("click", closeSameDayDupModal);
+  if (whSameDayDupModal) {
+    whSameDayDupModal.addEventListener("click", function (e) {
+      if (e.target === whSameDayDupModal) closeSameDayDupModal();
+    });
+  }
+  if (whSameDayMergeBtn) {
+    whSameDayMergeBtn.addEventListener("click", function () {
+      var ctx = pendingSameDayContext;
+      closeSameDayDupModal();
+      if (ctx && ctx.onMerge) ctx.onMerge(ctx.targetEntry);
+    });
+  }
+  if (whSameDayAddNewBtn) {
+    whSameDayAddNewBtn.addEventListener("click", function () {
+      var ctx = pendingSameDayContext;
+      closeSameDayDupModal();
+      if (ctx && ctx.onAddNew) ctx.onAddNew();
+    });
+  }
 
   function ensurePhotoUploadedBeforeSave() {
     if (photoUploading && activePhotoUploadPromise) {
@@ -2241,7 +2377,7 @@
         return;
       }
 
-      var finalizeIncoming = function () {
+      var finalizeIncoming = function (mergeTargetEntry) {
         var prod = findProductByName(name);
         if (!prod) {
           products.push(normalizeProduct({
@@ -2284,31 +2420,49 @@
           saveProducts();
         }
 
-        var total = Math.round(boxes * perBox * price);
-        var payloadIn = {
-          id: editingEntryId || ("wh_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
-          type: "in",
-          date: dateIso,
-          supplier: supplierName,
-          name: name,
-          boxes: boxes,
-          perBox: perBox,
-          price: price,
-          total: total,
-          expense: 0,
-          comment: String(whCommentInput.value || "").trim(),
-          createdAt: existing ? existing.createdAt : Date.now()
-        };
-
-        if (editingEntryId) {
-          for (var i = 0; i < entries.length; i++) {
-            if (entries[i].id === editingEntryId) {
-              entries[i] = payloadIn;
-              break;
-            }
+        var newComment = String(whCommentInput.value || "").trim();
+        var payloadIn;
+        if (mergeTargetEntry) {
+          var mergedBoxes = parseNum(mergeTargetEntry.boxes) + boxes;
+          var mergedPerBox = perBox > 0 ? perBox : parseNum(mergeTargetEntry.perBox);
+          var mergedPrice = price > 0 ? price : parseNum(mergeTargetEntry.price);
+          var mergedComment = mergeTargetEntry.comment || "";
+          if (newComment && mergedComment.indexOf(newComment) === -1) {
+            mergedComment = mergedComment ? (mergedComment + "; " + newComment) : newComment;
           }
+          mergeTargetEntry.boxes = mergedBoxes;
+          mergeTargetEntry.perBox = mergedPerBox;
+          mergeTargetEntry.price = mergedPrice;
+          mergeTargetEntry.total = Math.round(mergedBoxes * mergedPerBox * mergedPrice);
+          mergeTargetEntry.comment = mergedComment;
+          payloadIn = mergeTargetEntry;
         } else {
-          entries.push(payloadIn);
+          var total = Math.round(boxes * perBox * price);
+          payloadIn = {
+            id: editingEntryId || ("wh_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6)),
+            type: "in",
+            date: dateIso,
+            supplier: supplierName,
+            name: name,
+            boxes: boxes,
+            perBox: perBox,
+            price: price,
+            total: total,
+            expense: 0,
+            comment: newComment,
+            createdAt: existing ? existing.createdAt : Date.now()
+          };
+
+          if (editingEntryId) {
+            for (var i = 0; i < entries.length; i++) {
+              if (entries[i].id === editingEntryId) {
+                entries[i] = payloadIn;
+                break;
+              }
+            }
+          } else {
+            entries.push(payloadIn);
+          }
         }
 
         saveEntries();
@@ -2319,37 +2473,57 @@
         renderWarehouseTable();
       };
 
-      var needsPhotoWait = photoUploading || (!currentPhotoUrl && !photoCleared && (lastPhotoBlob || currentPhotoBase64));
-      if (needsPhotoWait) {
-        isSubmittingForm = true;
-        var origSubmitTxt = whSubmitBtn ? whSubmitBtn.textContent : "+ Добавить приход";
-        if (whSubmitBtn) {
-          whSubmitBtn.disabled = true;
-          whSubmitBtn.textContent = "Загружаю фото...";
+      var runSaveWithPhotoWait = function (mergeTargetEntry) {
+        var needsPhotoWait = photoUploading || (!currentPhotoUrl && !photoCleared && (lastPhotoBlob || currentPhotoBase64));
+        if (needsPhotoWait) {
+          isSubmittingForm = true;
+          var origSubmitTxt = whSubmitBtn ? whSubmitBtn.textContent : "+ Добавить приход";
+          if (whSubmitBtn) {
+            whSubmitBtn.disabled = true;
+            whSubmitBtn.textContent = "Загружаю фото...";
+          }
+          ensurePhotoUploadedBeforeSave()
+            .then(function () {
+              isSubmittingForm = false;
+              if (whSubmitBtn) {
+                whSubmitBtn.disabled = false;
+                whSubmitBtn.textContent = origSubmitTxt;
+              }
+              finalizeIncoming(mergeTargetEntry);
+            })
+            .catch(function () {
+              isSubmittingForm = false;
+              if (whSubmitBtn) {
+                whSubmitBtn.disabled = false;
+                whSubmitBtn.textContent = origSubmitTxt;
+              }
+              if (confirm("Не удалось загрузить фото в облако (проверьте интернет). Сохранить приход без фото?")) {
+                finalizeIncoming(mergeTargetEntry);
+              }
+            });
+          return;
         }
-        ensurePhotoUploadedBeforeSave()
-          .then(function () {
-            isSubmittingForm = false;
-            if (whSubmitBtn) {
-              whSubmitBtn.disabled = false;
-              whSubmitBtn.textContent = origSubmitTxt;
-            }
-            finalizeIncoming();
-          })
-          .catch(function () {
-            isSubmittingForm = false;
-            if (whSubmitBtn) {
-              whSubmitBtn.disabled = false;
-              whSubmitBtn.textContent = origSubmitTxt;
-            }
-            if (confirm("Не удалось загрузить фото в облако (проверьте интернет). Сохранить приход без фото?")) {
-              finalizeIncoming();
-            }
-          });
-        return;
+        finalizeIncoming(mergeTargetEntry);
+      };
+
+      // Проверка повторного ввода того же товара за ту же дату (только при новом приходе)
+      if (!editingEntryId) {
+        var sameDayMatches = findSameDayIncomingMatches(dateIso, name);
+        if (sameDayMatches.length > 0) {
+          openSameDayDupModal(
+            sameDayMatches,
+            boxes,
+            perBox,
+            price,
+            supplierName,
+            function (targetEntry) { runSaveWithPhotoWait(targetEntry); },
+            function () { runSaveWithPhotoWait(null); }
+          );
+          return;
+        }
       }
 
-      finalizeIncoming();
+      runSaveWithPhotoWait(null);
       return;
     }
 
@@ -2498,6 +2672,9 @@
   whSearchInput.addEventListener("input", renderWarehouseTable);
   whFilterSupplierSelect.addEventListener("change", renderWarehouseTable);
   whFilterProductSelect.addEventListener("change", renderWarehouseTable);
+  if (whFilterPerBoxSelect) {
+    whFilterPerBoxSelect.addEventListener("change", renderWarehouseTable);
+  }
   whFilterTypeSelect.addEventListener("change", function () {
     if (whFilterNoPriceBtn) {
       var curTypes = getWhFilterTypes();
@@ -2668,6 +2845,11 @@
     var fProds = window.KASSA_MULTISELECT
       ? window.KASSA_MULTISELECT.getValues(whFilterProductSelect)
       : (whFilterProductSelect.value && whFilterProductSelect.value !== "ALL" ? [whFilterProductSelect.value] : []);
+    var fPerBoxes = whFilterPerBoxSelect
+      ? (window.KASSA_MULTISELECT
+          ? window.KASSA_MULTISELECT.getValues(whFilterPerBoxSelect)
+          : (whFilterPerBoxSelect.value && whFilterPerBoxSelect.value !== "ALL" ? [whFilterPerBoxSelect.value] : []))
+      : [];
     var fTypes = getWhFilterTypes();
 
     var filtered = entries.filter(function (item) {
@@ -2675,6 +2857,7 @@
       if (whFilterDateToIso && (!item.date || item.date > whFilterDateToIso)) return false;
       if (fSups.length > 0 && fSups.indexOf(item.supplier || "") === -1) return false;
       if (fProds.length > 0 && (item.type !== "in" || fProds.indexOf(item.name || "") === -1)) return false;
+      if (fPerBoxes.length > 0 && (item.type !== "in" || fPerBoxes.indexOf(String(parseNum(item.perBox))) === -1)) return false;
       if (!matchesWhTypes(item, fTypes)) return false;
       if (q) {
         var linkedProd = item.type === "in" ? findProductByName(item.name) : null;
@@ -3118,10 +3301,12 @@
       if (window.KASSA_MULTISELECT) {
         window.KASSA_MULTISELECT.reset(whFilterSupplierSelect, true);
         window.KASSA_MULTISELECT.reset(whFilterProductSelect, true);
+        window.KASSA_MULTISELECT.reset(whFilterPerBoxSelect, true);
         window.KASSA_MULTISELECT.reset(whFilterTypeSelect, true);
       } else {
         whFilterSupplierSelect.value = "ALL";
         whFilterProductSelect.value = "ALL";
+        if (whFilterPerBoxSelect) whFilterPerBoxSelect.value = "ALL";
         whFilterTypeSelect.value = "all";
       }
       if (whFilterNoPriceBtn) whFilterNoPriceBtn.classList.remove("is-active");
@@ -4775,6 +4960,11 @@
     var fProds = window.KASSA_MULTISELECT
       ? window.KASSA_MULTISELECT.getValues(whFilterProductSelect)
       : (whFilterProductSelect.value && whFilterProductSelect.value !== "ALL" ? [whFilterProductSelect.value] : []);
+    var fPerBoxes = whFilterPerBoxSelect
+      ? (window.KASSA_MULTISELECT
+          ? window.KASSA_MULTISELECT.getValues(whFilterPerBoxSelect)
+          : (whFilterPerBoxSelect.value && whFilterPerBoxSelect.value !== "ALL" ? [whFilterPerBoxSelect.value] : []))
+      : [];
     var fTypes = getWhFilterTypes();
 
     var filtered = entries.filter(function (item) {
@@ -4782,6 +4972,7 @@
       if (whFilterDateToIso && (!item.date || item.date > whFilterDateToIso)) return false;
       if (fSups.length > 0 && fSups.indexOf(item.supplier || "") === -1) return false;
       if (fProds.length > 0 && (item.type !== "in" || fProds.indexOf(item.name || "") === -1)) return false;
+      if (fPerBoxes.length > 0 && (item.type !== "in" || fPerBoxes.indexOf(String(parseNum(item.perBox))) === -1)) return false;
       if (!matchesWhTypes(item, fTypes)) return false;
       if (q) {
         var linkedProd = item.type === "in" ? findProductByName(item.name) : null;
@@ -4828,6 +5019,8 @@
     if (fSupTxt) parts.push("Поставщик: " + fSupTxt);
     var fProdTxt = ms ? ms.formatSummary(whFilterProductSelect) : (whFilterProductSelect.value !== "ALL" ? whFilterProductSelect.value : "");
     if (fProdTxt) parts.push("Товар: " + fProdTxt);
+    var fPerBoxTxt = whFilterPerBoxSelect ? (ms ? ms.formatSummary(whFilterPerBoxSelect) : (whFilterPerBoxSelect.value !== "ALL" ? whFilterPerBoxSelect.value + " шт/кор" : "")) : "";
+    if (fPerBoxTxt) parts.push("Шт/кор: " + fPerBoxTxt);
     var fTypeTxt = ms ? ms.formatSummary(whFilterTypeSelect) : "";
     if (fTypeTxt) parts.push("Операции: " + fTypeTxt);
     var q = String(whSearchInput.value || "").trim();
@@ -5901,6 +6094,7 @@
   if (window.KASSA_MULTISELECT) {
     window.KASSA_MULTISELECT.enhance(whFilterSupplierSelect);
     window.KASSA_MULTISELECT.enhance(whFilterProductSelect);
+    window.KASSA_MULTISELECT.enhance(whFilterPerBoxSelect);
     window.KASSA_MULTISELECT.enhance(whFilterTypeSelect);
   }
   resetForm(false);

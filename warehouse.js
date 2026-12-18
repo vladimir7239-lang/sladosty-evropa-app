@@ -4422,7 +4422,7 @@
   }
 
   function fetchGeminiProductLookup(payload) {
-    var emptyRes = { suggestions: [], perBox: null };
+    var emptyRes = { suggestions: [], perBox: null, error: null, status: 0 };
     var cfg = loadCloudConfig();
     if (!cfg.url || !cfg.key) return Promise.resolve(emptyRes);
     var getToken =
@@ -4444,20 +4444,36 @@
         });
       })
       .then(function (res) {
-        if (!res || !res.ok) return emptyRes;
-        return res.json();
+        if (!res) return { suggestions: [], perBox: null, error: "Нет ответа от сервера", status: 0 };
+        var httpStatus = res.status || 0;
+        return res.json()
+          .catch(function () { return {}; })
+          .then(function (data) {
+            if (!res.ok) {
+              var errMsg = (data && data.error) ? String(data.error) : ("HTTP " + httpStatus);
+              return { suggestions: [], perBox: null, error: errMsg, status: httpStatus };
+            }
+            var list = data && Array.isArray(data.suggestions) ? data.suggestions : [];
+            var pb = null;
+            if (data && data.perBox !== undefined && data.perBox !== null && data.perBox !== "") {
+              var n = parseInt(data.perBox, 10);
+              if (isFinite(n) && n > 0 && n <= 10000) pb = n;
+            }
+            return {
+              suggestions: list,
+              perBox: pb,
+              error: data && data.error ? String(data.error) : null,
+              status: httpStatus
+            };
+          });
       })
-      .then(function (data) {
-        var list = data && Array.isArray(data.suggestions) ? data.suggestions : [];
-        var pb = null;
-        if (data && data.perBox !== undefined && data.perBox !== null && data.perBox !== "") {
-          var n = parseInt(data.perBox, 10);
-          if (isFinite(n) && n > 0 && n <= 10000) pb = n;
-        }
-        return { suggestions: list, perBox: pb };
-      })
-      .catch(function () {
-        return emptyRes;
+      .catch(function (err) {
+        return {
+          suggestions: [],
+          perBox: null,
+          error: (err && err.message) ? err.message : "Ошибка сети",
+          status: 0
+        };
       });
   }
 
@@ -4493,6 +4509,8 @@
           cache[cacheKey] = { items: aiItems, src: "AI" };
           saveLookupCache(cache);
           renderAiChips(aiItems, "AI", "Варианты по штрихкоду (нажмите для подстановки):");
+        } else if (aiRes && aiRes.error) {
+          showAiLoading("⚠️ ИИ временно перегружен, повторите через пару секунд");
         } else {
           if (whAiSuggestBar) whAiSuggestBar.classList.add("hidden");
         }
@@ -4521,6 +4539,8 @@
         cache[cacheKey] = { items: aiItems, src: "AI" };
         saveLookupCache(cache);
         renderAiChips(aiItems, "AI", "Варианты названия (нажмите для подстановки):");
+      } else if (aiRes && aiRes.error) {
+        showAiLoading("⚠️ ИИ временно перегружен, повторите через пару секунд");
       } else {
         if (whAiSuggestBar) whAiSuggestBar.classList.add("hidden");
       }
@@ -4544,9 +4564,11 @@
       return;
     }
 
-    // Автоматически запускаем фоновый подбор, если в черновике есть бренд/текст И цифра веса (напр. «Киндер дед мороз 110 гр»),
-    // и при этом в своей базе ещё нет похожего товара по транслиту/раскладке
-    if (txt.length >= 6 && /\d/.test(txt)) {
+    // Автоматически запускаем фоновый подбор, если в черновике есть цифра веса (от 6 симв.)
+    // ИЛИ 2+ слова (от 7 симв., напр. «Киндер дед мороз»), и при этом в своей базе ещё нет похожего товара
+    var words = txt.split(/\s+/).filter(function (w) { return w.length >= 2; });
+    var shouldAutoLookup = (txt.length >= 6 && /\d/.test(txt)) || (txt.length >= 7 && words.length >= 2);
+    if (shouldAutoLookup) {
       var hasLocalSimilar = false;
       for (var si = 0; si < products.length; si++) {
         if (matchesSmartSearch(products[si].name, txt)) {
@@ -4937,13 +4959,19 @@
           renderAiChips(aiItems, "AI", title);
         } else if (perBoxApplied) {
           showAiLoading("На этикетке определено " + detectedPerBox + " шт/кор (подставлено). Название введите вручную.");
+        } else if (aiRes && aiRes.error) {
+          var busyMsg = "⚠️ ИИ временно перегружен, повторите через пару секунд";
+          showAiLoading(busyMsg);
+          if (whPhotoStatusText) whPhotoStatusText.textContent = busyMsg;
         } else {
           showAiLoading("Не удалось распознать название на фото — введите вручную.");
         }
       })
       .catch(function () {
         if (myReqId !== activeLookupReqId) return;
-        if (whAiSuggestBar) whAiSuggestBar.classList.add("hidden");
+        var errMsg = "⚠️ ИИ временно перегружен, повторите через пару секунд";
+        showAiLoading(errMsg);
+        if (whPhotoStatusText) whPhotoStatusText.textContent = errMsg;
       });
   }
 

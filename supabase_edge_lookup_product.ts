@@ -213,9 +213,8 @@ Deno.serve(async (req: Request) => {
     const sleepMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     const modelAttempts: Array<{ model: string; delayBefore: number }> = [
       { model: "gemini-3.5-flash-lite", delayBefore: 0 },
-      { model: "gemini-3.5-flash-lite", delayBefore: 600 },
-      { model: "gemini-2.5-flash", delayBefore: 700 },
-      { model: "gemini-2.5-flash-lite", delayBefore: 800 },
+      { model: "gemini-3.5-flash", delayBefore: 800 },
+      { model: "gemini-3.5-flash-lite", delayBefore: 1000 },
     ];
 
     try {
@@ -223,6 +222,7 @@ Deno.serve(async (req: Request) => {
       let lastErrText = "";
       let lastStatus = 503;
       let usedModel = modelAttempts[0].model;
+      const attemptLog: string[] = [];
 
       for (const att of modelAttempts) {
         if (att.delayBefore > 0) {
@@ -246,6 +246,7 @@ Deno.serve(async (req: Request) => {
           }
           lastStatus = curResp.status;
           lastErrText = await curResp.text();
+          attemptLog.push(`${att.model}:${curResp.status}`);
           // Повторяем или переключаем модель при 503 / 429 / 500 / 502 / 504 / 404
           if (
             curResp.status === 503 ||
@@ -262,6 +263,7 @@ Deno.serve(async (req: Request) => {
         } catch (netErr) {
           lastStatus = 503;
           lastErrText = String(netErr);
+          attemptLog.push(`${att.model}:net_err`);
           continue;
         }
       }
@@ -271,11 +273,14 @@ Deno.serve(async (req: Request) => {
           JSON.stringify({
             status: "answer",
             error: "Gemini API error: " + lastStatus,
+            attempts: attemptLog.join(", "),
             detail: lastErrText.slice(0, 300),
             message:
               "Сервер ИИ временно перегружен (код " +
               lastStatus +
-              "). Я попробовал резервные модели, но ответа пока нет — повторите запрос через пару секунд.",
+              "). Я попробовал резервные модели (" +
+              attemptLog.join(", ") +
+              "), но ответа пока нет — повторите запрос через пару секунд.",
           }),
           { status: 502, headers: corsHeaders }
         );
@@ -586,10 +591,6 @@ Deno.serve(async (req: Request) => {
       "3. Если товар не удалось достоверно определить — верни {\"suggestions\": []}.";
 
   try {
-    const geminiUrl =
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" +
-      encodeURIComponent(geminiKey);
-
     const userParts: Array<Record<string, unknown>> = [{ text: userTask }];
     if (imageBase64) {
       userParts.push({
@@ -605,53 +606,119 @@ Deno.serve(async (req: Request) => {
       contents: [{ role: "user", parts: userParts }],
       generationConfig: {
         temperature: 0.2,
-        maxOutputTokens: 300,
+        maxOutputTokens: 320,
       },
     };
 
-    let geminiResp: Response;
-    if (imageBase64) {
-      // Распознавание по фото работает напрямую через мультимодальную gemini-3.5-flash-lite (без google_search)
-      geminiResp = await fetch(geminiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(basePayload),
-      });
-    } else {
-      // 1. Сначала пробуем с Google Search Grounding (работает при наличии квоты/биллинга)
-      geminiResp = await fetch(geminiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...basePayload,
-          tools: [{ google_search: {} }],
-        }),
-      });
+    const sleepMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const lookupAttempts: Array<{ model: string; delayBefore: number }> = [
+      { model: "gemini-3.5-flash-lite", delayBefore: 0 },
+      { model: "gemini-3.5-flash", delayBefore: 800 },
+      { model: "gemini-3.5-flash-lite", delayBefore: 1000 },
+    ];
 
-      // 2. Если на бесплатном тарифе квота Google Search Grounding = 0 (429):
-      //    - для черновика названия (query) делаем фоллбэк на gemini-3.5-flash-lite без google_search (нормализация бренда/веса)
-      //    - для штрихкода без поиска НЕ гадаем (возвращаем пустой список, чтобы не придумывать товар)
-      if (!geminiResp.ok && geminiResp.status === 429) {
-        if (query && !barcode) {
-          geminiResp = await fetch(geminiUrl, {
+    let geminiResp: Response | null = null;
+    let lastStatus = 503;
+    let lastErrText = "";
+    let usedModel = lookupAttempts[0].model;
+    const attemptLog: string[] = [];
+
+    for (let ai = 0; ai < lookupAttempts.length; ai++) {
+      const att = lookupAttempts[ai];
+      if (att.delayBefore > 0) {
+        await sleepMs(att.delayBefore);
+      }
+      const curUrl =
+        "https://generativelanguage.googleapis.com/v1beta/models/" +
+        att.model +
+        ":generateContent?key=" +
+        encodeURIComponent(geminiKey);
+
+      try {
+        let curResp: Response;
+        if (imageBase64) {
+          // Распознавание по фото работает напрямую через мультимодальную модель (без google_search)
+          curResp = await fetch(curUrl, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(basePayload),
           });
+        } else if (barcode) {
+          // Для штрихкода используем Google Search Grounding (без поиска не гадаем)
+          curResp = await fetch(curUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...basePayload,
+              tools: [{ google_search: {} }],
+            }),
+          });
+          if (!curResp.ok && curResp.status === 429) {
+            return new Response(
+              JSON.stringify({ suggestions: [], perBox: null, source: att.model, note: "search_quota_exceeded" }),
+              { status: 200, headers: corsHeaders }
+            );
+          }
         } else {
-          return new Response(
-            JSON.stringify({ suggestions: [], source: "gemini", note: "search_quota_exceeded" }),
-            { status: 200, headers: corsHeaders }
-          );
+          // Для черновика названия (query): на первой попытке пробуем с Google Search,
+          // при 429 сразу делаем фоллбэк без google_search (нормализация бренда/веса)
+          const useSearch = ai === 0;
+          curResp = await fetch(curUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(useSearch ? { ...basePayload, tools: [{ google_search: {} }] } : basePayload),
+          });
+          if (!curResp.ok && curResp.status === 429 && useSearch) {
+            curResp = await fetch(curUrl, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(basePayload),
+            });
+          }
         }
+
+        if (curResp.ok) {
+          geminiResp = curResp;
+          usedModel = att.model;
+          break;
+        }
+
+        lastStatus = curResp.status;
+        lastErrText = await curResp.text();
+        attemptLog.push(`${att.model}:${curResp.status}`);
+
+        if (
+          curResp.status === 503 ||
+          curResp.status === 429 ||
+          curResp.status === 500 ||
+          curResp.status === 502 ||
+          curResp.status === 504 ||
+          curResp.status === 404
+        ) {
+          continue;
+        }
+        geminiResp = curResp;
+        break;
+      } catch (netErr) {
+        lastStatus = 503;
+        lastErrText = String(netErr);
+        attemptLog.push(`${att.model}:net_err`);
+        continue;
       }
     }
 
-    if (!geminiResp.ok) {
-      const errText = await geminiResp.text();
+    if (!geminiResp || !geminiResp.ok) {
+      const httpStatus = lastStatus === 429 ? 429 : 503;
       return new Response(
-        JSON.stringify({ error: "Gemini API error: " + geminiResp.status, detail: errText.slice(0, 300), suggestions: [] }),
-        { status: 502, headers: corsHeaders }
+        JSON.stringify({
+          error: "Gemini API error: " + lastStatus,
+          status: lastStatus,
+          attempts: attemptLog.join(", "),
+          detail: lastErrText.slice(0, 300),
+          suggestions: [],
+          perBox: null,
+        }),
+        { status: httpStatus, headers: corsHeaders }
       );
     }
 
@@ -700,7 +767,7 @@ Deno.serve(async (req: Request) => {
     }
 
     return new Response(
-      JSON.stringify({ suggestions: cleanList, perBox: imageBase64 ? perBox : null, source: "gemini" }),
+      JSON.stringify({ suggestions: cleanList, perBox: imageBase64 ? perBox : null, source: usedModel }),
       { status: 200, headers: corsHeaders }
     );
   } catch (err) {

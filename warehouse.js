@@ -239,6 +239,16 @@
   var whFilterDateToLabel = document.getElementById("whFilterDateToLabel");
   var whFilterDateToClearBtn = document.getElementById("whFilterDateToClearBtn");
   var whFilterSupplierSelect = document.getElementById("whFilterSupplierSelect");
+  var whMobileFiltersToggleBtn = document.getElementById("whMobileFiltersToggleBtn");
+  var whMobileFiltersBadge = document.getElementById("whMobileFiltersBadge");
+  var whCollapsibleFilters = document.getElementById("whCollapsibleFilters");
+  if (whMobileFiltersToggleBtn && whCollapsibleFilters) {
+    whMobileFiltersToggleBtn.addEventListener("click", function () {
+      var isOpen = whCollapsibleFilters.classList.toggle("is-open");
+      whMobileFiltersToggleBtn.classList.toggle("is-open", isOpen);
+      whMobileFiltersToggleBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    });
+  }
   var whFilterProductSelect = document.getElementById("whFilterProductSelect");
   var whFilterPerBoxSelect = document.getElementById("whFilterPerBoxSelect");
   var whFilterTypeSelect = document.getElementById("whFilterTypeSelect");
@@ -2852,6 +2862,18 @@
       : [];
     var fTypes = getWhFilterTypes();
 
+    if (whMobileFiltersBadge && whMobileFiltersToggleBtn) {
+      var whActiveCount = 0;
+      if (whFilterDateFromIso || whFilterDateToIso) whActiveCount++;
+      if (fSups.length > 0) whActiveCount++;
+      if (fProds.length > 0) whActiveCount++;
+      if (fPerBoxes.length > 0) whActiveCount++;
+      if (fTypes.length > 0) whActiveCount++;
+      whMobileFiltersBadge.textContent = String(whActiveCount);
+      whMobileFiltersBadge.classList.toggle("hidden", whActiveCount === 0);
+      whMobileFiltersToggleBtn.classList.toggle("has-active", whActiveCount > 0);
+    }
+
     var filtered = entries.filter(function (item) {
       if (whFilterDateFromIso && (!item.date || item.date < whFilterDateFromIso)) return false;
       if (whFilterDateToIso && (!item.date || item.date > whFilterDateToIso)) return false;
@@ -4994,6 +5016,18 @@
           : (whFilterPerBoxSelect.value && whFilterPerBoxSelect.value !== "ALL" ? [whFilterPerBoxSelect.value] : []))
       : [];
     var fTypes = getWhFilterTypes();
+
+    if (whMobileFiltersBadge && whMobileFiltersToggleBtn) {
+      var whActiveCount = 0;
+      if (whFilterDateFromIso || whFilterDateToIso) whActiveCount++;
+      if (fSups.length > 0) whActiveCount++;
+      if (fProds.length > 0) whActiveCount++;
+      if (fPerBoxes.length > 0) whActiveCount++;
+      if (fTypes.length > 0) whActiveCount++;
+      whMobileFiltersBadge.textContent = String(whActiveCount);
+      whMobileFiltersBadge.classList.toggle("hidden", whActiveCount === 0);
+      whMobileFiltersToggleBtn.classList.toggle("has-active", whActiveCount > 0);
+    }
 
     var filtered = entries.filter(function (item) {
       if (whFilterDateFromIso && (!item.date || item.date < whFilterDateFromIso)) return false;

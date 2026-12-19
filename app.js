@@ -2256,20 +2256,34 @@
   // Переключатель режима отображения экрана (Авто / Телефон / Планшет Fold / iPad и ПК)
   (function initViewModeController() {
     var VIEW_MODE_KEY = "ipad_kassa_view_mode_v1";
+    var VIEW_MODE_NARROW_KEY = "ipad_kassa_view_mode_narrow_v1";
     var sel = document.getElementById("viewModeSelect");
 
-    function loadViewMode() {
+    function getViewportWidth() {
+      return window.innerWidth || document.documentElement.clientWidth || 1024;
+    }
+
+    function isNarrowViewport() {
+      return getViewportWidth() <= 520;
+    }
+
+    function loadViewModeForCurrentScreen() {
+      var key = isNarrowViewport() ? VIEW_MODE_NARROW_KEY : VIEW_MODE_KEY;
       try {
-        var v = localStorage.getItem(VIEW_MODE_KEY);
+        var v = localStorage.getItem(key);
         if (v === "mobile" || v === "tablet" || v === "desktop" || v === "auto") return v;
       } catch (e) {}
       return "auto";
     }
 
     function applyViewMode(mode) {
+      var w = getViewportWidth();
       var resolved = mode;
-      if (resolved === "auto") {
-        var w = window.innerWidth || document.documentElement.clientWidth || 1024;
+      // На узком экране (<= 520px, сложенный Fold или смартфон) всегда включаем view-mobile,
+      // чтобы интерфейс никогда не обрезался по правому краю (даже если на широком экране был выбран desktop)
+      if (w <= 520) {
+        resolved = "mobile";
+      } else if (resolved === "auto") {
         if (w <= 640) resolved = "mobile";
         else if (w <= 960) resolved = "tablet";
         else resolved = "desktop";
@@ -2278,22 +2292,24 @@
       document.body.classList.add("view-" + resolved);
     }
 
-    var currentMode = loadViewMode();
+    var currentMode = loadViewModeForCurrentScreen();
     if (sel) {
       sel.value = currentMode;
       sel.addEventListener("change", function () {
         currentMode = sel.value || "auto";
-        try { localStorage.setItem(VIEW_MODE_KEY, currentMode); } catch (e) {}
+        var key = isNarrowViewport() ? VIEW_MODE_NARROW_KEY : VIEW_MODE_KEY;
+        try { localStorage.setItem(key, currentMode); } catch (e) {}
         applyViewMode(currentMode);
       });
     }
 
     var resizeTimer = null;
     function onViewportChange() {
-      if (currentMode !== "auto") return;
       if (resizeTimer) clearTimeout(resizeTimer);
       resizeTimer = setTimeout(function () {
-        applyViewMode("auto");
+        currentMode = loadViewModeForCurrentScreen();
+        if (sel) sel.value = currentMode;
+        applyViewMode(currentMode);
       }, 60);
     }
 

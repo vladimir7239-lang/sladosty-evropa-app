@@ -9,7 +9,7 @@
   <title>Sladosty Evropa — Касса</title>
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="styles.css?v=20261216_ord1">
+  <link rel="stylesheet" href="styles.css?v=20261219_mob1">
 </head>
 <body>
   <!-- ЭКРАН АВТОРИЗАЦИИ (ЗАЩИТА ДОСТУПА SUPABASE AUTH) -->
@@ -534,74 +534,76 @@
               <div id="orderItemsContainer" class="order-items-list"></div>
             </div>
 
-            <!-- Дата выдачи и Склад -->
-            <div class="two-col-tight" style="margin-bottom: 12px;">
-              <div class="field-group">
-                <label for="orderDateInput">Дата выдачи *</label>
-                <div class="input-icon-wrap">
-                  <svg class="input-lead-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                    <rect x="3" y="4.5" width="14" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.6"/>
-                    <path d="M3 8.5H17M6.5 2.5V5M13.5 2.5V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-                  </svg>
-                  <input type="text" id="orderDateInput" class="ui-input has-lead-icon order-calendar-trigger" readonly placeholder="Выберите дату выдачи *">
-                </div>
-              </div>
-
-              <div class="field-group">
-                <div class="line-label-row" style="margin-bottom: 5px;">
-                  <label for="orderWarehouseSelect" style="margin-bottom: 0;">Склад</label>
-                  <button type="button" id="openWarehousesCatalogBtn" class="btn-link">Изменить</button>
-                </div>
-                <select id="orderWarehouseSelect" class="ui-select"></select>
-              </div>
-            </div>
-
-            <!-- Комментарий и Статус -->
-            <div class="two-col-tight" style="margin-bottom: 12px;">
-              <div class="field-group">
-                <label for="orderCommentInput">Комментарий</label>
-                <input type="text" id="orderCommentInput" class="ui-input" placeholder="Имя, предоплата, пожелания">
-              </div>
-              <div class="field-group">
-                <div class="line-label-row" style="margin-bottom: 5px;">
-                  <label for="orderStatusSelect" style="margin-bottom: 0;">Статус</label>
-                  <button type="button" id="openColorsCatalogBtn" class="btn-link">Цвета строк</button>
-                </div>
-                <select id="orderStatusSelect" class="ui-select">
-                  <option value="Принят">Принят</option>
-                  <option value="Собран">Собран</option>
-                  <option value="Выдан">Выдан</option>
-                  <option value="Отменён">Отменён</option>
-                </select>
-              </div>
-            </div>
-
-            <!-- Коробок и Фото заказа -->
-            <div class="two-col-tight ord-boxes-photo-row" style="margin-bottom: 12px;">
-              <div class="field-group">
-                <label for="orderBoxesSelect">Коробок в заказе</label>
-                <div class="ord-boxes-input-row">
-                  <select id="orderBoxesSelect" class="ui-select" aria-label="Количество коробок"></select>
-                  <input type="number" id="orderBoxesInput" class="ui-input hidden" min="0" step="1" inputmode="numeric" placeholder="Кол-во" style="width: 84px; text-align: center; font-weight: 700;">
-                </div>
-              </div>
-              <div class="field-group">
-                <label>Фото заказа</label>
-                <div class="ord-photo-form-box">
-                  <label class="btn btn-secondary btn-compact ord-photo-pick-btn" title="Сфотографировать заказ камерой">
-                    📷 Камера
-                    <input type="file" id="orderPhotoCameraInput" accept="image/*" capture="environment" class="wh-sr-file-input">
-                  </label>
-                  <label class="btn btn-secondary btn-compact ord-photo-pick-btn" title="Выбрать фото заказа из галереи">
-                    🖼 Галерея
-                    <input type="file" id="orderPhotoGalleryInput" accept="image/*" class="wh-sr-file-input">
-                  </label>
-                  <div id="orderPhotoPreviewWrap" class="ord-photo-preview-wrap hidden">
-                    <img id="orderPhotoPreviewImg" src="" alt="Фото заказа" class="ord-photo-preview-img">
-                    <button type="button" id="orderPhotoClearBtn" class="ord-photo-clear-btn" title="Удалить фото">✕</button>
+            <!-- Дата выдачи и Склад / Статус / Коробок -->
+            <div class="ord-meta-pairs-grid">
+              <div class="two-col-tight ord-pair-date-wh" style="margin-bottom: 12px;">
+                <div class="field-group ord-fg-date">
+                  <label for="orderDateInput">Дата выдачи *</label>
+                  <div class="input-icon-wrap">
+                    <svg class="input-lead-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                      <rect x="3" y="4.5" width="14" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.6"/>
+                      <path d="M3 8.5H17M6.5 2.5V5M13.5 2.5V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                    </svg>
+                    <input type="text" id="orderDateInput" class="ui-input has-lead-icon order-calendar-trigger" readonly placeholder="Выберите дату выдачи *">
                   </div>
                 </div>
-                <div id="orderPhotoStatusText" class="ord-photo-status-text"></div>
+
+                <div class="field-group ord-fg-wh">
+                  <div class="line-label-row" style="margin-bottom: 5px;">
+                    <label for="orderWarehouseSelect" style="margin-bottom: 0;">Склад</label>
+                    <button type="button" id="openWarehousesCatalogBtn" class="btn-link">Изменить</button>
+                  </div>
+                  <select id="orderWarehouseSelect" class="ui-select"></select>
+                </div>
+              </div>
+
+              <!-- Комментарий и Статус -->
+              <div class="two-col-tight ord-pair-cmt-st" style="margin-bottom: 12px;">
+                <div class="field-group ord-fg-comment">
+                  <label for="orderCommentInput">Комментарий</label>
+                  <input type="text" id="orderCommentInput" class="ui-input" placeholder="Имя, предоплата, пожелания">
+                </div>
+                <div class="field-group ord-fg-status">
+                  <div class="line-label-row" style="margin-bottom: 5px;">
+                    <label for="orderStatusSelect" style="margin-bottom: 0;">Статус</label>
+                    <button type="button" id="openColorsCatalogBtn" class="btn-link">Цвета строк</button>
+                  </div>
+                  <select id="orderStatusSelect" class="ui-select">
+                    <option value="Принят">Принят</option>
+                    <option value="Собран">Собран</option>
+                    <option value="Выдан">Выдан</option>
+                    <option value="Отменён">Отменён</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Коробок и Фото заказа -->
+              <div class="two-col-tight ord-boxes-photo-row" style="margin-bottom: 12px;">
+                <div class="field-group ord-fg-boxes">
+                  <label for="orderBoxesSelect">Коробок в заказе</label>
+                  <div class="ord-boxes-input-row">
+                    <select id="orderBoxesSelect" class="ui-select" aria-label="Количество коробок"></select>
+                    <input type="number" id="orderBoxesInput" class="ui-input hidden" min="0" step="1" inputmode="numeric" placeholder="Кол-во" style="width: 84px; text-align: center; font-weight: 700;">
+                  </div>
+                </div>
+                <div class="field-group ord-fg-photo">
+                  <label>Фото заказа</label>
+                  <div class="ord-photo-form-box">
+                    <label class="btn btn-secondary btn-compact ord-photo-pick-btn" title="Сфотографировать заказ камерой">
+                      📷 Камера
+                      <input type="file" id="orderPhotoCameraInput" accept="image/*" capture="environment" class="wh-sr-file-input">
+                    </label>
+                    <label class="btn btn-secondary btn-compact ord-photo-pick-btn" title="Выбрать фото заказа из галереи">
+                      🖼 Галерея
+                      <input type="file" id="orderPhotoGalleryInput" accept="image/*" class="wh-sr-file-input">
+                    </label>
+                    <div id="orderPhotoPreviewWrap" class="ord-photo-preview-wrap hidden">
+                      <img id="orderPhotoPreviewImg" src="" alt="Фото заказа" class="ord-photo-preview-img">
+                      <button type="button" id="orderPhotoClearBtn" class="ord-photo-clear-btn" title="Удалить фото">✕</button>
+                    </div>
+                  </div>
+                  <div id="orderPhotoStatusText" class="ord-photo-status-text"></div>
+                </div>
               </div>
             </div>
 
@@ -622,7 +624,13 @@
           <div class="sheet orders-list-sheet">
             <div class="journal-toolbar">
               <div class="journal-filters">
-                <input type="search" id="orderSearchInput" class="ui-input compact-select" placeholder="Поиск по телефону / заметке" style="width: 175px;">
+                <div class="mob-search-toggle-row">
+                  <input type="search" id="orderSearchInput" class="ui-input compact-select" placeholder="Поиск по телефону / заметке" style="width: 175px;">
+                  <button type="button" id="orderMobileFiltersToggleBtn" class="btn btn-secondary btn-compact mob-filters-toggle-btn" aria-expanded="false">
+                    ⚙️ Фильтры <span id="orderMobileFiltersBadge" class="mob-filters-badge hidden">0</span>
+                  </button>
+                </div>
+                <div id="orderCollapsibleFilters" class="mob-collapsible-filters">
                 <div class="wh-date-range-group" title="Фильтр по дате выдачи заказа">
                   <div class="date-filter-wrap">
                     <button type="button" id="orderFilterDateFromBtn" class="ui-input compact-select date-filter-btn wh-date-range-btn" title="Дата выдачи (с)">
@@ -683,6 +691,7 @@
                   <option value="Отменён">Отменён</option>
                 </select>
                 <select id="orderFilterWarehouseSelect" class="ui-select compact-select" style="width: 135px;"></select>
+                </div>
               </div>
               <div class="journal-actions">
                 <button type="button" id="ordersShareWhatsappPdfBtn" class="btn btn-secondary btn-compact wh-wa-pdf-btn" title="Сформировать PDF по текущим отфильтрованным заказам и отправить в WhatsApp">Отправить в WhatsApp (PDF)</button>
@@ -1068,7 +1077,13 @@
           <div class="sheet orders-list-sheet">
             <div class="journal-toolbar">
               <div class="journal-filters">
-                <input type="search" id="whSearchInput" class="ui-input compact-select" placeholder="Поиск товара / комментария" style="width: 165px;">
+                <div class="mob-search-toggle-row">
+                  <input type="search" id="whSearchInput" class="ui-input compact-select" placeholder="Поиск товара / комментария" style="width: 165px;">
+                  <button type="button" id="whMobileFiltersToggleBtn" class="btn btn-secondary btn-compact mob-filters-toggle-btn" aria-expanded="false">
+                    ⚙️ Фильтры <span id="whMobileFiltersBadge" class="mob-filters-badge hidden">0</span>
+                  </button>
+                </div>
+                <div id="whCollapsibleFilters" class="mob-collapsible-filters">
                 <div class="wh-date-range-group">
                   <div class="date-filter-wrap">
                     <button type="button" id="whFilterDateFromBtn" class="ui-input compact-select date-filter-btn wh-date-range-btn" title="Дата начала периода (с)">
@@ -1108,6 +1123,7 @@
                   <option value="no_price">Пустая цена (0 ₸)</option>
                 </select>
                 <button type="button" id="whFilterNoPriceBtn" class="btn btn-secondary btn-compact wh-noprice-chip" title="Показать только приходы без цены (0 ₸)">Пустая цена (<span id="whNoPriceCount">0</span>)</button>
+                </div>
               </div>
               <div class="journal-actions" style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
                 <button type="button" id="syncWhSheetToolbarBtn" class="btn btn-secondary btn-compact wh-export-btn" title="Выгрузить складской учёт на лист «Склад» в Google Таблице">В Таблицу</button>
@@ -2055,9 +2071,9 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="auth.js"></script>
-  <script src="app.js?v=20261214_ms1"></script>
-  <script src="orders.js?v=20261216_ord1"></script>
-  <script src="warehouse.js?v=20261216_wh2"></script>
+  <script src="app.js?v=20261219_mob1"></script>
+  <script src="orders.js?v=20261219_mob1"></script>
+  <script src="warehouse.js?v=20261219_mob1"></script>
   <script src="documents.js?v=20261215_ai2"></script>
   <script src="ai_assistant.js?v=20261215_ai2"></script>
 </body>

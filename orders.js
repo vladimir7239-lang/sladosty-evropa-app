@@ -164,6 +164,16 @@
   var orderSubmitBtn = document.getElementById("orderSubmitBtn");
 
   var orderSearchInput = document.getElementById("orderSearchInput");
+  var orderMobileFiltersToggleBtn = document.getElementById("orderMobileFiltersToggleBtn");
+  var orderMobileFiltersBadge = document.getElementById("orderMobileFiltersBadge");
+  var orderCollapsibleFilters = document.getElementById("orderCollapsibleFilters");
+  if (orderMobileFiltersToggleBtn && orderCollapsibleFilters) {
+    orderMobileFiltersToggleBtn.addEventListener("click", function () {
+      var isOpen = orderCollapsibleFilters.classList.toggle("is-open");
+      orderMobileFiltersToggleBtn.classList.toggle("is-open", isOpen);
+      orderMobileFiltersToggleBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    });
+  }
   var orderFilterDateFromBtn = document.getElementById("orderFilterDateFromBtn");
   var orderFilterDateFromLabel = document.getElementById("orderFilterDateFromLabel");
   var orderFilterDateFromClearBtn = document.getElementById("orderFilterDateFromClearBtn");
@@ -2100,6 +2110,19 @@
     var fWhs = window.KASSA_MULTISELECT
       ? window.KASSA_MULTISELECT.getValues(orderFilterWarehouseSelect)
       : (orderFilterWarehouseSelect && orderFilterWarehouseSelect.value && orderFilterWarehouseSelect.value.toUpperCase() !== "ALL" ? [orderFilterWarehouseSelect.value] : []);
+
+    if (orderMobileFiltersBadge && orderMobileFiltersToggleBtn) {
+      var activeFilterCount = 0;
+      if (orderFilterDateFromIso || orderFilterDateToIso) activeFilterCount++;
+      if (orderFilterCreatedFromIso || orderFilterCreatedToIso) activeFilterCount++;
+      if (fGifts.length > 0) activeFilterCount++;
+      if (fExecs.length > 0) activeFilterCount++;
+      if (fStatuses.length > 0) activeFilterCount++;
+      if (fWhs.length > 0) activeFilterCount++;
+      orderMobileFiltersBadge.textContent = String(activeFilterCount);
+      orderMobileFiltersBadge.classList.toggle("hidden", activeFilterCount === 0);
+      orderMobileFiltersToggleBtn.classList.toggle("has-active", activeFilterCount > 0);
+    }
 
     var numMap = buildOrderNumberMap();
     var phoneCounts = getPhoneCounts();
